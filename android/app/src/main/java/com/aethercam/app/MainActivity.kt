@@ -2,6 +2,7 @@ package com.aethercam.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -33,7 +34,9 @@ import com.aethercam.app.ui.PermissionRequestScreen
 import com.aethercam.app.ui.ReviewScreen
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,10 +69,7 @@ class MainActivity : ComponentActivity() {
                 val cameraController = remember { CameraController(context) }
                 var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
                 var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
-                var requestedExtension by remember { mutableStateOf(IspExtensionOption.HDR) }
                 var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
-                var selectedPreset by remember { mutableStateOf(ColorPresetOption.NATURAL) }
-                var strength by remember { mutableStateOf(0.85f) }
                 var exposureIndex by remember { mutableIntStateOf(0) }
                 var bindingInfo by remember {
                     mutableStateOf(
@@ -87,11 +87,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 var isProcessing by remember { mutableStateOf(false) }
-                var isRegrading by remember { mutableStateOf(false) }
-                var isSaving by remember { mutableStateOf(false) }
-                var isSaved by remember { mutableStateOf(false) }
+                var shutterFlashTick by remember { mutableIntStateOf(0) }
                 var errorMessage by remember { mutableStateOf<String?>(null) }
-                var reviewResult by remember { mutableStateOf<GradedResult?>(null) }
+                var lastShot by remember { mutableStateOf<GradedResult?>(null) }
+                var lastThumbnail by remember { mutableStateOf<Bitmap?>(null) }
+                var showViewer by remember { mutableStateOf(false) }
 
                 DisposableEffect(Unit) {
                     onDispose {
@@ -99,9 +99,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(hasCameraPermission, previewViewRef, lensFacing, requestedExtension, reviewResult) {
+                LaunchedEffect(hasCameraPermission, previewViewRef, lensFacing, showViewer) {
                     val previewView = previewViewRef ?: return@LaunchedEffect
-                    if (!hasCameraPermission || reviewResult != null) {
+                    if (!hasCameraPermission || showViewer) {
                         return@LaunchedEffect
                     }
                     try {
@@ -110,19 +110,19 @@ class MainActivity : ComponentActivity() {
                             lifecycleOwner = lifecycleOwner,
                             previewView = previewView,
                             lensFacing = lensFacing,
-                            requestedExtension = requestedExtension,
+                            requestedExtension = IspExtensionOption.HDR,
                             flashMode = flashMode,
                         )
                         bindingInfo = info
                         exposureIndex = info.currentExposureIndex
                         Log.i(
                             TAG,
-                            "Camera bound: ext=${info.activeExtension.label}, supported=${info.availableExtensions.joinToString { it.label }}",
+                            "Camera bound: lens=$lensFacing, ext=${info.activeExtension.label}, supported=${info.availableExtensions.joinToString { it.label }}",
                         )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
-                        errorMessage = "Gagal buka kamera: ${t.message ?: t::class.java.simpleName}"
+                        errorMessage = "Camera error: ${t.message ?: t::class.java.simpleName}"
                         Log.e(TAG, "Camera bind failed", t)
                     }
                 }
@@ -134,105 +134,34 @@ class MainActivity : ComponentActivity() {
                     return@AetherCamTheme
                 }
 
-                val currentReview = reviewResult
-                if (currentReview != null) {
+                val viewerShot = lastShot
+                if (showViewer && viewerShot != null) {
                     ReviewScreen(
-                        result = currentReview,
-                        activeExtension = bindingInfo.activeExtension,
-                        isRegrading = isRegrading,
-                        isSaving = isSaving,
-                        isSaved = isSaved,
-                        onSelectPreset = { nextPreset ->
-                            if (nextPreset == currentReview.preset) return@ReviewScreen
-                            selectedPreset = nextPreset
-                            isSaved = false
+                        result = viewerShot,
+                        onBack = { showViewer = false },
+                        onDelete = {
                             scope.launch {
-                                isRegrading = true
-                                try {
-                                    val updated = PhotoProcessor.gradeCapture(
-                                        cacheDir = cacheDir,
-                                        rawFile = currentReview.rawFile,
-                                        preset = nextPreset,
-                                        strength = strength,
-                                        rotationDegrees = currentReview.rotationDegrees,
-                                    )
-                                    if (currentReview.gradedFile != currentReview.rawFile &&
-                                        currentReview.gradedFile != updated.gradedFile
-                                    ) {
-                                        currentReview.gradedFile.delete()
-                                    }
-                                    reviewResult = updated
-                                    Log.i(TAG, "Re-graded preset=${nextPreset.label} in ${updated.rustMs} ms")
-                                } catch (t: Throwable) {
-                                    Log.e(TAG, "Re-grade failed", t)
-                                } finally {
-                                    isRegrading = false
+                                viewerShot.savedUri?.let { uri ->
+                                    PhotoProcessor.deleteFromGallery(context, uri)
                                 }
-                            }
-                        },
-                        onStrengthChangeFinished = { nextStrength ->
-                            strength = nextStrength
-                            isSaved = false
-                            scope.launch {
-                                isRegrading = true
-                                try {
-                                    val updated = PhotoProcessor.gradeCapture(
-                                        cacheDir = cacheDir,
-                                        rawFile = currentReview.rawFile,
-                                        preset = currentReview.preset,
-                                        strength = nextStrength,
-                                        rotationDegrees = currentReview.rotationDegrees,
-                                    )
-                                    if (currentReview.gradedFile != currentReview.rawFile &&
-                                        currentReview.gradedFile != updated.gradedFile
-                                    ) {
-                                        currentReview.gradedFile.delete()
-                                    }
-                                    reviewResult = updated
-                                } catch (t: Throwable) {
-                                    Log.e(TAG, "Strength update failed", t)
-                                } finally {
-                                    isRegrading = false
-                                }
-                            }
-                        },
-                        onRetake = {
-                            currentReview.rawFile.delete()
-                            currentReview.gradedFile.delete()
-                            reviewResult = null
-                            isSaved = false
-                        },
-                        onSave = {
-                            scope.launch {
-                                isSaving = true
-                                val uri = PhotoProcessor.saveToGallery(
-                                    context = context,
-                                    sourceFile = currentReview.gradedFile,
-                                    preset = currentReview.preset,
-                                )
-                                isSaving = false
-                                if (uri != null) {
-                                    isSaved = true
-                                    Log.i(TAG, "Saved to gallery: $uri")
-                                }
+                                viewerShot.rawFile.delete()
+                                viewerShot.gradedFile.delete()
+                                lastShot = null
+                                lastThumbnail = null
+                                showViewer = false
                             }
                         },
                     )
                 } else {
                     CameraScreen(
-                        engineVersion = engineVersion,
                         bindingInfo = bindingInfo,
-                        selectedExtension = bindingInfo.activeExtension,
-                        selectedPreset = selectedPreset,
-                        strength = strength,
                         exposureIndex = exposureIndex,
                         flashMode = flashMode,
                         isProcessing = isProcessing,
+                        shutterFlashTick = shutterFlashTick,
+                        thumbnailBitmap = lastThumbnail,
                         errorMessage = errorMessage,
                         onPreviewViewReady = { previewViewRef = it },
-                        onSelectExtension = { requestedExtension = it },
-                        onSelectPreset = { selectedPreset = it },
-                        onStrengthChange = { strength = it },
                         onExposureChange = { idx ->
                             exposureIndex = idx
                             cameraController.setExposureIndex(idx)
@@ -260,6 +189,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onShutterClick = {
                             if (isProcessing) return@CameraScreen
+                            shutterFlashTick += 1
+                            val previousShot = lastShot
                             scope.launch {
                                 isProcessing = true
                                 errorMessage = null
@@ -270,23 +201,44 @@ class MainActivity : ComponentActivity() {
                                     val graded = PhotoProcessor.gradeCapture(
                                         cacheDir = cacheDir,
                                         rawFile = rawFile,
-                                        preset = selectedPreset,
-                                        strength = strength,
+                                        preset = ColorPresetOption.NATURAL,
+                                        strength = 1.0f,
                                         rotationDegrees = rotation,
                                     )
-                                    isSaved = false
-                                    reviewResult = graded
+                                    val savedUri = PhotoProcessor.saveToGallery(
+                                        context = context,
+                                        sourceFile = graded.gradedFile,
+                                        preset = ColorPresetOption.NATURAL,
+                                    )
+                                    val thumb = withContext(Dispatchers.IO) {
+                                        PhotoProcessor.decodeSampledBitmap(
+                                            file = graded.gradedFile,
+                                            maxDimension = 256,
+                                            applyExifRotation = false,
+                                        )
+                                    }
+                                    previousShot?.let { prev ->
+                                        prev.rawFile.delete()
+                                        prev.gradedFile.delete()
+                                    }
+                                    lastShot = graded.copy(savedUri = savedUri)
+                                    lastThumbnail = thumb
                                     Log.i(
                                         TAG,
-                                        "Captured & graded: preset=${selectedPreset.label}, rot=$rotation, rust=${graded.rustMs} ms, size=${graded.width}x${graded.height}",
+                                        "Captured & saved: rot=$rotation, rust=${graded.rustMs} ms, size=${graded.width}x${graded.height}, uri=$savedUri",
                                     )
                                 } catch (t: Throwable) {
                                     rawFile.delete()
-                                    errorMessage = "Capture gagal: ${t.message ?: t::class.java.simpleName}"
+                                    errorMessage = "Capture failed: ${t.message ?: t::class.java.simpleName}"
                                     Log.e(TAG, "Capture pipeline failed", t)
                                 } finally {
                                     isProcessing = false
                                 }
+                            }
+                        },
+                        onThumbnailClick = {
+                            if (lastShot != null) {
+                                showViewer = true
                             }
                         },
                     )

@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 
 use crate::lut::Lut3D;
 
-const PRESET_LUT_SIZE: usize = 17;
+const PRESET_LUT_SIZE: usize = 33;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
@@ -25,12 +25,15 @@ impl ColorPreset {
 struct ToneParams {
     knee: f32,
     shoulder_strength: f32,
+    spec_desat_start: f32,
+    spec_desat_amount: f32,
     shadow_lift: f32,
     saturation: f32,
     high_sat_rolloff: f32,
     contrast: f32,
     mid_tint: [f32; 3],
     shadow_tint: [f32; 3],
+    selective_hsl: bool,
 }
 
 pub fn get_preset_lut(preset: ColorPreset) -> &'static Lut3D {
@@ -41,38 +44,47 @@ pub fn get_preset_lut(preset: ColorPreset) -> &'static Lut3D {
     match preset {
         ColorPreset::Natural => NATURAL_LUT.get_or_init(|| {
             build_preset_lut(ToneParams {
-                knee: 0.62,
-                shoulder_strength: 0.55,
-                shadow_lift: 0.014,
-                saturation: 0.94,
-                high_sat_rolloff: 0.16,
-                contrast: 1.03,
-                mid_tint: [0.009, 0.002, -0.009],
+                knee: 0.60,
+                shoulder_strength: 0.58,
+                spec_desat_start: 0.78,
+                spec_desat_amount: 0.30,
+                shadow_lift: 0.004,
+                saturation: 0.96,
+                high_sat_rolloff: 0.14,
+                contrast: 1.04,
+                mid_tint: [0.003, 0.001, -0.003],
                 shadow_tint: [0.0, 0.0, 0.0],
+                selective_hsl: true,
             })
         }),
         ColorPreset::WarmFilm => WARM_FILM_LUT.get_or_init(|| {
             build_preset_lut(ToneParams {
                 knee: 0.56,
                 shoulder_strength: 0.72,
-                shadow_lift: 0.028,
+                spec_desat_start: 0.75,
+                spec_desat_amount: 0.25,
+                shadow_lift: 0.024,
                 saturation: 0.90,
                 high_sat_rolloff: 0.22,
                 contrast: 0.98,
-                mid_tint: [0.022, 0.007, -0.020],
+                mid_tint: [0.020, 0.006, -0.018],
                 shadow_tint: [-0.004, 0.002, 0.008],
+                selective_hsl: true,
             })
         }),
         ColorPreset::CleanNeutral => CLEAN_NEUTRAL_LUT.get_or_init(|| {
             build_preset_lut(ToneParams {
                 knee: 0.68,
                 shoulder_strength: 0.42,
-                shadow_lift: 0.008,
+                spec_desat_start: 0.84,
+                spec_desat_amount: 0.20,
+                shadow_lift: 0.004,
                 saturation: 0.97,
                 high_sat_rolloff: 0.10,
                 contrast: 1.01,
                 mid_tint: [0.0, 0.0, 0.0],
                 shadow_tint: [0.0, 0.0, 0.0],
+                selective_hsl: false,
             })
         }),
     }
@@ -101,6 +113,16 @@ fn apply_tone_curve(srgb: [f32; 3], params: &ToneParams) -> [f32; 3] {
         lin[2] *= scale;
     }
 
+    let post_luma = luminance(lin);
+    if post_luma > params.spec_desat_start {
+        let t = ((post_luma - params.spec_desat_start) / (1.0 - params.spec_desat_start))
+            .clamp(0.0, 1.0);
+        let desat = t * t * params.spec_desat_amount;
+        for ch in &mut lin {
+            *ch = *ch + (post_luma - *ch) * desat;
+        }
+    }
+
     let mut graded = [
         linear_to_srgb(lin[0]),
         linear_to_srgb(lin[1]),
@@ -112,6 +134,10 @@ fn apply_tone_curve(srgb: [f32; 3], params: &ToneParams) -> [f32; 3] {
         let centered = lifted - 0.5;
         let contrasted = 0.5 + centered * params.contrast;
         *ch = contrasted.clamp(0.0, 1.0);
+    }
+
+    if params.selective_hsl {
+        graded = apply_selective_hsl(graded);
     }
 
     let srgb_luma = luminance(graded);
@@ -135,6 +161,112 @@ fn apply_tone_curve(srgb: [f32; 3], params: &ToneParams) -> [f32; 3] {
     }
 
     graded
+}
+
+fn apply_selective_hsl(rgb: [f32; 3]) -> [f32; 3] {
+    let (mut h, mut s, mut l) = rgb_to_hsl(rgb);
+    if s < 0.01 {
+        return rgb;
+    }
+
+    let sat_mask = (s / 0.15).clamp(0.0, 1.0);
+    let mid_bell = (4.0 * l * (1.0 - l)).clamp(0.0, 1.0);
+    let bright_weight = ((l - 0.35) / 0.65).clamp(0.0, 1.0);
+
+    let skin_w = hue_weight(h, 26.0, 16.0) * sat_mask;
+    let yellow_w = hue_weight(h, 58.0, 15.0) * sat_mask;
+    let green_w = hue_weight(h, 118.0, 32.0) * sat_mask;
+    let sky_w = hue_weight(h, 215.0, 22.0) * sat_mask;
+    let red_w = hue_weight(h, 0.0, 16.0) * sat_mask;
+
+    h += -2.0 * skin_w;
+    h += 6.5 * green_w;
+    h += -2.5 * sky_w;
+    h = h.rem_euclid(360.0);
+
+    let sat_mult = 1.0
+        + (-0.04) * skin_w
+        + (-0.12) * yellow_w
+        + (-0.16) * green_w
+        + (-0.08) * sky_w
+        + (-0.06) * red_w;
+    s = (s * sat_mult).clamp(0.0, 1.0);
+
+    l += 0.012 * skin_w * mid_bell;
+    l += -0.022 * green_w;
+    l += -0.014 * sky_w * bright_weight;
+    l = l.clamp(0.0, 1.0);
+
+    hsl_to_rgb(h, s, l)
+}
+
+#[inline]
+fn hue_weight(h: f32, center: f32, sigma: f32) -> f32 {
+    let mut d = (h - center).abs();
+    if d > 180.0 {
+        d = 360.0 - d;
+    }
+    let x = d / sigma;
+    (-0.5 * x * x).exp()
+}
+
+fn rgb_to_hsl(rgb: [f32; 3]) -> (f32, f32, f32) {
+    let r = rgb[0];
+    let g = rgb[1];
+    let b = rgb[2];
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = 0.5 * (max + min);
+    let d = max - min;
+
+    if d < 1e-6 {
+        return (0.0, 0.0, l);
+    }
+
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
+
+    let h = if (max - r).abs() < 1e-6 {
+        60.0 * (((g - b) / d).rem_euclid(6.0))
+    } else if (max - g).abs() < 1e-6 {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+
+    (h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0))
+}
+
+fn hsl_to_rgb(h: f32, s: f32, l: f32) -> [f32; 3] {
+    if s < 1e-6 {
+        return [l, l, l];
+    }
+
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let h_prime = h.rem_euclid(360.0) / 60.0;
+    let x = c * (1.0 - ((h_prime % 2.0) - 1.0).abs());
+    let (r1, g1, b1) = if h_prime < 1.0 {
+        (c, x, 0.0)
+    } else if h_prime < 2.0 {
+        (x, c, 0.0)
+    } else if h_prime < 3.0 {
+        (0.0, c, x)
+    } else if h_prime < 4.0 {
+        (0.0, x, c)
+    } else if h_prime < 5.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+    let m = l - 0.5 * c;
+    [
+        (r1 + m).clamp(0.0, 1.0),
+        (g1 + m).clamp(0.0, 1.0),
+        (b1 + m).clamp(0.0, 1.0),
+    ]
 }
 
 #[inline]

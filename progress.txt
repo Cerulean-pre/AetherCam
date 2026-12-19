@@ -42,3 +42,15 @@ Bugfix Verification (2026-12-19 21:17):
 - POCO F5 live logcat (437d07f8):
   - I AetherCam: Engine initialized: aether-color-engine 0.1.0
   - I AetherCam: Camera bound: ext=STD, supported=STD (zero errors, bound in ~0.6s)
+
+v0.2 Upgrade (2026-12-19 21:27):
+- v0.1 POCO F5 capture telemetry: 1728x2304 (4MP) graded in 169-193 ms; sensor dumpsys revealed rear main camera native 4:3 array is 4624x3472 (16MP, f/1.8, 4.68mm, OIS supported).
+- Rust color engine: upgraded LUT size from 17 to 33 (33x33x33), added linear specular highlight desaturation, clean blacks (shadow_lift 0.004), near-neutral gray anchor, and selective per-hue HSL calibration targeting iPhone 13/14 Standard color science on POCO F5 OV64B/Spectra ISP.
+- Capture quality: added Camera2Interop (OIS ON, NR HIGH_QUALITY, CA HIGH_QUALITY, EDGE FAST), full 4:3 highest-available ResolutionSelector, JPEG quality 97.
+- UI/UX: redesigned to minimalist iPhone-inspired layout with generous whitespace, icon-only top bar (flash + collapsible EV slider), 4:3 viewfinder with 1x/2x zoom pills, PHOTO label, live thumbnail + shutter flash + uninterrupted auto-save to DCIM/AetherCam, minimalist viewer with press-and-hold ORIGINAL pill + delete action. Fixed ArrowBack icon deprecation warning.
+- Verification:
+  - cargo test: 6/6 passed (0.04s)
+  - libaether_color_engine.so: 1032.7 KB (rebuilt in 8.54s)
+  - Gradle assembleDebug: BUILD SUCCESSFUL in 10s (zero Kotlin warnings)
+  - APK: 19.54 MB, installed cleanly on POCO F5 (437d07f8)
+  - Live logcat: Engine initialized: aether-color-engine 0.1.0; Camera bound: lens=1, ext=STD, supported=STD (zero crashes)

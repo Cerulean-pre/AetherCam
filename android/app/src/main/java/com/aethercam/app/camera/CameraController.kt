@@ -1,13 +1,20 @@
 package com.aethercam.app.camera
 
 import android.content.Context
+import android.hardware.camera2.CaptureRequest
 import android.view.Surface
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -46,6 +53,7 @@ class CameraController(private val context: Context) {
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
 
+    @OptIn(ExperimentalCamera2Interop::class)
     suspend fun bindCamera(
         lifecycleOwner: LifecycleOwner,
         previewView: PreviewView,
@@ -107,16 +115,44 @@ class CameraController(private val context: Context) {
             baseSelector
         }
 
+        val highRes4x3 = ResolutionSelector.Builder()
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+            .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+            .build()
+
         val preview = Preview.Builder()
+            .setResolutionSelector(highRes4x3)
             .build()
             .also { it.surfaceProvider = previewView.surfaceProvider }
 
         val targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
-        val capture = ImageCapture.Builder()
+        val captureBuilder = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setResolutionSelector(highRes4x3)
+            .setJpegQuality(97)
             .setFlashMode(flashMode)
             .setTargetRotation(targetRotation)
-            .build()
+
+        Camera2Interop.Extender(captureBuilder).apply {
+            setCaptureRequestOption(
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON,
+            )
+            setCaptureRequestOption(
+                CaptureRequest.NOISE_REDUCTION_MODE,
+                CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY,
+            )
+            setCaptureRequestOption(
+                CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE,
+                CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY,
+            )
+            setCaptureRequestOption(
+                CaptureRequest.EDGE_MODE,
+                CaptureRequest.EDGE_MODE_FAST,
+            )
+        }
+
+        val capture = captureBuilder.build()
 
         provider.unbindAll()
         val boundCamera = try {

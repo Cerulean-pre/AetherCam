@@ -28,6 +28,7 @@ data class GradedResult(
     val width: Int,
     val height: Int,
     val rotationDegrees: Int,
+    val savedUri: Uri? = null,
 )
 
 object PhotoProcessor {
@@ -215,6 +216,17 @@ object PhotoProcessor {
         } catch (_: Throwable) {
             resolver.delete(uri, null, null)
             null
+        }
+    }
+
+    suspend fun deleteFromGallery(
+        context: Context,
+        uri: Uri,
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.delete(uri, null, null) > 0
+        } catch (_: Throwable) {
+            false
         }
     }
 }
