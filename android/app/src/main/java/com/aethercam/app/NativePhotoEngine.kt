@@ -1,15 +1,25 @@
 package com.aethercam.app
 
-enum class ColorPresetOption(val id: Int, val label: String) {
+enum class PhotoStyleOption(val id: Int, val label: String) {
     ORIGINAL(-1, "Original"),
     NATURAL(0, "Natural"),
-    WARM_FILM(1, "Warm Film"),
-    CLEAN_NEUTRAL(2, "Clean Neutral"),
+    GLOW(1, "Glow"),
+    RICH(2, "Rich"),
+    COOL(3, "Cool"),
 }
 
-object NativeColorEngine {
+data class EditState(
+    val style: PhotoStyleOption = PhotoStyleOption.NATURAL,
+    val intensity: Float = 0.85f,
+    val clarity: Float = 0.45f,
+    val light: Float = 0.0f,
+    val warmth: Float = 0.0f,
+    val hdMode: Boolean = false,
+)
+
+object NativePhotoEngine {
     val loadError: String? = try {
-        System.loadLibrary("aether_color_engine")
+        System.loadLibrary("aether_photo_engine")
         null
     } catch (t: Throwable) {
         t.message ?: t::class.java.simpleName
@@ -19,22 +29,17 @@ object NativeColorEngine {
     external fun engineVersion(): String
 
     @JvmStatic
-    external fun processImage(
+    external fun processPhoto(
         inputPath: String,
         outputPath: String,
-        presetId: Int,
-        strength: Float,
+        styleId: Int,
+        intensity: Float,
+        clarity: Float,
+        light: Float,
+        warmth: Float,
+        hdMode: Boolean,
+        maxDimension: Int,
         rotationDegrees: Int,
-    ): Long
-
-    @JvmStatic
-    external fun processImageWithAspect(
-        inputPath: String,
-        outputPath: String,
-        presetId: Int,
-        strength: Float,
-        rotationDegrees: Int,
-        aspectRatioId: Int,
     ): Long
 
     fun safeEngineVersion(): String {

@@ -1,106 +1,25 @@
-# AetherCam Progress Log
+# Aether Progress Log
 
-Project: AetherCam (Android Native Kotlin + Jetpack Compose + CameraX + Rust Color Engine via JNI)
+Project: Aether (Wink-style Photo Enhancer & iPhone-Look Editor)
 Repository: https://github.com/Cerulean-pre/AetherCam.git
 Local Path: C:\AetherCam
-Target Device: Xiaomi POCO F5 (23049PCD8G, Android 15, API 35, arm64-v8a, ADB serial 437d07f8)
-Verified Toolchain:
-- Rust: 1.100.1 (targets: aarch64-linux-android, x86_64-pc-windows-msvc)
-- CARGO_TARGET_DIR: C:\cargo-target
-- Java: 24.0.2
-- Gradle: 9.9.2 / AGP: 9.5.2 (android.builtInKotlin=false, android.newDsl=false) / Kotlin: 2.2.10
-- Android SDK: C:\Users\USER\AppData\Local\Android\Sdk (compileSdk 36, targetSdk 35, minSdk 26)
-- Android NDK: 28.2.13676358 (linker: aarch64-linux-android24-clang.cmd)
+Architecture: Native Android (Kotlin + Jetpack Compose + Photo Picker) + Rust cdylib (JNI)
+Target Device: Xiaomi POCO F5 (23049PCD8G, Android 15 / API 35, arm64-v8a, ADB 437d07f8)
+
+Design Direction:
+- Flat MyGolas-inspired light neutral palette (#F3F6FB canvas, #FFFFFF cards, #E2E8F0 borders, #18202C ink, #7C6EE6 lavender, #2EB086 mint), zero gradients, minimal text.
 
 Phases:
-- [x] Phase 1: Scaffold rust-color-engine + 3D LUT (.cube) & tetrahedral interpolation + presets + Rayon pipeline + JNI bridge + unit tests + ARM64 .so cross-compile script
-- [x] Phase 2: Scaffold Android project (Kotlin + Jetpack Compose) + JNI handshake verification
-- [x] Phase 3: CameraX preview, tap-to-focus, pinch-to-zoom, exposure slider, flash toggle, camera switch, ImageCapture MAXIMIZE_QUALITY + Extensions check
-- [x] Phase 4: Wire capture -> Rust processImage -> before/after press-and-hold preview compare + live re-grading -> MediaStore save + EXIF copy
-- [x] Phase 5: Build APK, install & verify on POCO F5 via ADB
+- [x] Phase 1: Rust photo engine (`aether_photo_engine` 1.0.0): 33x33x33 LUT, tetrahedral interpolation, 4 iPhone-look styles (Natural, Glow, Rich, Cool), YCbCr chroma/luma denoise + multi-scale clarity, optional HD 1.5x upscale for low-res photos, JNI bridge, 6 unit tests
+- [x] Phase 2: Build scripts (`scripts/build-rust-android.ps1`, `scripts/build-and-install.ps1`) + lean Android scaffold (zero CameraX/ML Kit bloat)
+- [x] Phase 3: Flat UI (HomeScreen showcase + recent grid, PickVisualMedia, BeforeAfterSlider, EditorScreen with Style/Tune tabs, HD toggle, Share, Save with EXIF copy)
+- [x] Phase 4: Build, install, and live JNI launch verification on POCO F5
+- [x] Phase 5: Portfolio README, progress log, commit, and push to GitHub
 
-Verification Log (2026-12-19):
-- Phase 1 commit pushed: 028c880 (using GitHub noreply email)
-- cargo test (desktop): 6 passed, 0 failed (0.03s)
-- scripts/build-rust-android.ps1 (aarch64-linux-android --release, 16KB page alignment): succeeded (1030.4 KB / 1055096 bytes)
-- Gradle assembleDebug: BUILD SUCCESSFUL in 39s
-- Output APK: android/app/build/outputs/apk/debug/app-debug.apk (18.53 MB)
+Verification (2026-12-19 22:42):
+- cargo test (desktop): 6/6 passed (0.12s)
+- libaether_photo_engine.so (arm64-v8a release, 16KB aligned): 1312.4 KB
+- Gradle assembleDebug: BUILD SUCCESSFUL in 57s (zero Kotlin warnings)
+- app-debug.apk: 16.71 MB
 - ADB install on POCO F5 (437d07f8): Performing Streamed Install -> Success
-- Runtime launch logcat: I AetherCam: Engine initialized: aether-color-engine 0.1.0 (zero crashes)
-
-Known Minor Warnings (non-blocking):
-- ReviewScreen.kt uses Icons.Rounded.ArrowBack (can switch to Icons.AutoMirrored.Rounded.ArrowBack later)
-- AGP 9.5.2 logs deprecation notices for android.builtInKotlin=false and android.newDsl=false
-
-Status: Phases 1-5 complete and verified on physical Xiaomi POCO F5.
-
-Bugfix Verification (2026-12-19 21:17):
-- Issue: "Task was cancelled" when binding camera after permission grant.
-- Root cause: androidx.concurrent.futures.await() cancels CameraX singleton ListenableFuture (ProcessCameraProvider.getInstance) during Compose LeftCompositionCancellationException, permanently poisoning the singleton future for that process.
-- Fix: Replaced await() with non-cancelling ListenableFuture listener helper in CameraController.kt (with applicationContext and nullable ExtensionsManager fallback), and rethrew CancellationException cleanly in MainActivity.kt.
-- Rebuild: BUILD SUCCESSFUL in 8s
-- POCO F5 live logcat (437d07f8):
-  - I AetherCam: Engine initialized: aether-color-engine 0.1.0
-  - I AetherCam: Camera bound: ext=STD, supported=STD (zero errors, bound in ~0.6s)
-
-v0.2 Upgrade (2026-12-19 21:27):
-- v0.1 POCO F5 capture telemetry: 1728x2304 (4MP) graded in 169-193 ms; sensor dumpsys revealed rear main camera native 4:3 array is 4624x3472 (16MP, f/1.8, 4.68mm, OIS supported).
-- Rust color engine: upgraded LUT size from 17 to 33 (33x33x33), added linear specular highlight desaturation, clean blacks (shadow_lift 0.004), near-neutral gray anchor, and selective per-hue HSL calibration targeting iPhone 13/14 Standard color science on POCO F5 OV64B/Spectra ISP.
-- Capture quality: added Camera2Interop (OIS ON, NR HIGH_QUALITY, CA HIGH_QUALITY, EDGE FAST), full 4:3 highest-available ResolutionSelector, JPEG quality 97.
-- UI/UX: redesigned to minimalist iPhone-inspired layout with generous whitespace, icon-only top bar (flash + collapsible EV slider), 4:3 viewfinder with 1x/2x zoom pills, PHOTO label, live thumbnail + shutter flash + uninterrupted auto-save to DCIM/AetherCam, minimalist viewer with press-and-hold ORIGINAL pill + delete action. Fixed ArrowBack icon deprecation warning.
-- Verification:
-  - cargo test: 6/6 passed (0.04s)
-  - libaether_color_engine.so: 1032.7 KB (rebuilt in 8.54s)
-  - Gradle assembleDebug: BUILD SUCCESSFUL in 10s (zero Kotlin warnings)
-  - APK: 19.54 MB, installed cleanly on POCO F5 (437d07f8)
-  - Live logcat: Engine initialized: aether-color-engine 0.1.0; Camera bound: lens=1, ext=STD, supported=STD (zero crashes)
-
-v0.3 Upgrade (2026-12-19 21:59):
-- User requirements completed:
-  1. Pure black frame for 4:3 / 1:1 / 16:9, semi-transparent dark top/bottom chrome on Full & VIDEO modes.
-  2. Removed top-bar EV button; replaced with tap-to-focus yellow box + vertical drag brightness with sun icon next to focus box.
-  3. Aspect ratio selector (Square / 4:3 / 16:9 / Full) matching both viewfinder borders and Rust center-crop (processImageWithAspect).
-  4. Top bar chevron drawer (tap or swipe down) with Flash, expandable Ratio picker, Timer (Off/3s/10s), 3x3 Grid, and Gravity Horizon Level (SensorManager.TYPE_GRAVITY).
-  5. Simple two-curved-arrows flip camera icon (res/drawable/ic_flip_camera.xml).
-  6. 4 camera modes carousel: VIDEO (FHD MP4 + audio permission + live timer), PHOTO (16MP OIS + calibrated Rust LUT), PORTRAIT (auto 2x + offline ML Kit Selfie Segmentation bokeh), PRO (Camera2 manual ISO/Shutter/WB/MF + LUT preset & strength).
-- Verification:
-  - DXOMARK/DPReview research checked for iPhone 13/14 color science alignment.
-  - cargo test: 7/7 passed (0.05s) including crop_to_aspect_crops_square_and_16x9.
-  - libaether_color_engine.so: 1037.7 KB (9.91s release).
-  - Gradle assembleDebug: BUILD SUCCESSFUL in 40s (zero Kotlin warnings), APK 30.07 MB.
-  - ADB install on POCO F5 (437d07f8): Performing Streamed Install -> Success.
-  - Live logcat:
-    - I AetherCam: Engine initialized: aether-color-engine 0.1.0
-    - I AetherCam: Camera bound: mode=PHOTO, lens=1, manualSensor=true, iso=50-877, expNs=73344-1000000000, mf=10.0
-
-Next (v0.4 backlog):
-- [ ] PANO multi-frame stitching engine
-- [ ] Real-time OpenGL ES / Vulkan 3D LUT shader for VIDEO mode so video matches PHOTO color profile
-- [ ] Verify Video recording, Portrait bokeh speed, and Pro manual controls with real shots on POCO F5
-
-v0.3.1 Fixes (2026-12-19 22:13):
-- Fixed blurry/grainy captures: removed Camera2Interop ImageCapture overrides (EDGE_MODE_FAST, NOISE_REDUCTION_MODE, etc.) that bypassed Xiaomi Spectra HAL default MFNR and sharpening; only touch Camera2CameraControl when actively in PRO mode (hasAppliedProOptions guard).
-- Recalibrated Natural 33x33x33 LUT toward brighter, airy, golden-peach viral iPhone social-media tone (shadow_lift 0.022, midtone_lift 0.018, contrast 0.99, saturation 1.03, warm mid_tint [0.012, 0.004, -0.010], zero green/blue darkening) at default 85% strength (matching user's preferred v0.1 look).
-- Refined 3x3 GridOverlay to razor-thin crisp hairlines (0.6dp white + 1.2dp soft dark backing), bounded properly inside visible area on Full mode.
-- Renamed 16:9 selector label to 9:16 (1:1 | 4:3 | 9:16 | Full).
-- Removed ReviewScreen; bottom-left thumbnail now queries MediaStore latest AetherCam media and opens directly in the native system Gallery via Intent.ACTION_VIEW. Temp raw/graded cache files deleted immediately after MediaStore save.
-- Verification:
-  - cargo test: 7/7 passed (0.04s)
-  - libaether_color_engine.so: 1037.7 KB (7.56s release)
-  - Gradle assembleDebug: BUILD SUCCESSFUL in 12s (zero Kotlin warnings), APK 31.09 MB
-  - Live POCO F5 logcat: Engine initialized: aether-color-engine 0.1.0; Camera bound: mode=PHOTO, lens=1, manualSensor=true, iso=50-877, expNs=73344-1000000000, mf=10.0
-
-v0.3.2 Upgrade (2026-12-19 22:24):
-- Comparison analysis of uploaded photos (both ~1500x2000 uploaded scale, ~520-537 KB): AetherCam photo showed indoor color speckles on walls/blanket, softer micro-detail, and milky black point (shadow_lift 0.022), caused by Xiaomi HAL locking proprietary multi-frame MFNR exclusively to stock Camera app + lack of chroma/luma denoise & sharpening in Rust.
-- Added rust-color-engine/src/enhance.rs (parallel YCbCr pipeline with rayon):
-  - Separable 5-tap chroma denoise on Cb/Cr planes (kills color speckles without softening edges).
-  - Edge-preserving 3x3 bilateral luma denoise (edge_thresh=10.0).
-  - Thresholded unsharp mask with deadzone coring (deadzone=3.5, amount=0.55, clamp ±26) so fabric/guitar edges sharpen cleanly without boosting wall noise.
-- Fixed milky shadows in presets.rs Natural profile: shadow_lift 0.005, midtone_lift 0.012, contrast 1.03, saturation 1.02, mid_tint [0.010, 0.003, -0.008].
-- Cleaned up GridOverlay: removed dark backing line, set clean crisp white 1.1dp (alpha 0.72).
-- Added CameraPreferences.kt (SharedPreferences "aethercam_prefs") persisting Grid, Level, Aspect Ratio, Timer, Flash, Camera Mode, Pro LUT preset, and LUT strength across app restarts.
-- Verification:
-  - cargo test: 8/8 passed (0.04s) including enhance_reduces_chroma_noise_and_preserves_sharp_edge.
-  - libaether_color_engine.so: 1094.3 KB (8.77s release).
-  - Gradle assembleDebug: BUILD SUCCESSFUL in 8s (zero Kotlin warnings), APK 31.15 MB.
-  - Live POCO F5 logcat: Engine initialized: aether-color-engine 0.1.0; Camera bound: mode=PHOTO, lens=1, manualSensor=true, iso=50-877, expNs=73344-1000000000, mf=10.0.
+- Live logcat: I Aether : Engine initialized: aether-photo-engine 1.0.0 (zero crashes)

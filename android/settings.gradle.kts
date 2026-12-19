@@ -1,2 +1,2 @@
-rootProject.name = "AetherCam"
+rootProject.name = "Aether"
 include(":app")

@@ -1,3 +1,3 @@
--keepclasseswithmembers class com.aethercam.app.NativeColorEngine {
+-keepclasseswithmembers class com.aethercam.app.NativePhotoEngine {
     native <methods>;
 }

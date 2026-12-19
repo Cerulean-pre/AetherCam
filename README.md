@@ -1,38 +1,51 @@
-# AetherCam
+# Aether
 
-Minimalist Android hybrid camera combining native hardware ISP capture (Kotlin + Jetpack Compose + CameraX + Camera2Interop) with a Rust 33x33x33 3D LUT color grading engine (`cdylib` via JNI).
+Wink-style Android photo enhancer and iPhone-look color editor powered by a native Rust image engine (`cdylib` via JNI).
 
-AetherCam pairs an iPhone-inspired dark/translucent interface with full native 4:3 capture (16MP on POCO F5), hardware OIS, calmer ISP edge sharpening, selective-HSL color grading in Rust, offline Portrait bokeh, FHD video recording, and full Camera2 manual `PRO` controls.
+Instead of replacing the device's stock multi-frame camera ISP, Aether lets you capture with your default camera (or pick photos from WhatsApp and social apps), then enhances clarity, cleans indoor color noise, and applies calibrated 33x33x33 3D LUT styles locally in Rust.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    A[CameraX 16MP / Video / Pro] --> B[Temp JPEG q97 + EXIF]
+    A[Android Photo Picker] --> B[Temp File + EXIF]
     B --> C[JNI File-Path Handoff]
-    C --> D[Rust Orient + Aspect Crop + 33x33x33 LUT]
-    D --> E[Optional ML Kit Portrait Bokeh]
-    E --> F[EXIF Copy + Auto-Save]
-    F --> G[DCIM/AetherCam + Viewer]
+    C --> D[Rust Photo Engine]
+    D --> E[YCbCr Denoise + Multi-Scale Clarity]
+    E --> F[33x33x33 LUT + Light/Warmth]
+    F --> G[Preview Split Slider / Full-Res Save]
+    G --> H[DCIM/AetherCam + Share]
 ```
 
-## Key Features (v0.3.2)
+## Features
 
-- **iPhone-Inspired Dark / Translucent UI:** Pure black framing for `4:3`, `1:1`, and `9:16` ratios; edge-to-edge full-bleed viewfinder with semi-transparent dark top/bottom chrome in `Full` and `VIDEO` modes.
-- **Persistent Settings:** `CameraPreferences` (`SharedPreferences`) remembers Grid, Level, Aspect Ratio, Timer, Flash, Camera Mode, Pro LUT preset, and LUT strength across app restarts.
-- **Chevron Options Drawer (`v` / `^`):** Tap or swipe down the top bar to toggle Flash, Ratio (`1:1 | 4:3 | 9:16 | Full` with matching Rust center-crop), Timer (`Off / 3s / 10s`), crisp white `3x3` Grid (`1.1dp`), and Gravity Horizon Level.
-- **Direct Viewfinder Exposure:** Tap anywhere to focus (yellow focus square + sun icon), then drag vertically to adjust exposure compensation live.
-- **Rust Denoise + Clarity + Color Pipeline:** Parallel YCbCr chroma denoise (5-tap separable on `Cb`/`Cr`), edge-preserving 3x3 bilateral luma denoise, thresholded unsharp mask with deadzone coring (avoids sharpening flat wall noise), followed by a 33x33x33 LUT (`85%` default strength, crisp deep blacks, airy midtones, warm golden-peach tone).
-- **4 Camera Modes:**
-  - `VIDEO`: FHD MP4 recording with optional audio, live red duration pill, torch flash support, saved to `DCIM/AetherCam`.
-  - `PHOTO`: Clean native ISP `CAPTURE_MODE_MAXIMIZE_QUALITY` graded through the Rust enhance + LUT pipeline, auto-saved to `DCIM/AetherCam`.
-  - `PORTRAIT`: Auto 2x framing + offline ML Kit Selfie Segmentation background blur blended smoothly after Rust grading.
-  - `PRO`: Real Camera2 manual controls (`ISO`, `Shutter`, `White Balance`, `Manual Focus`) plus `LUT` preset and strength controls.
-- **Direct Native Gallery Link:** Bottom-left thumbnail automatically tracks the latest capture via `MediaStore` and opens straight into the system Gallery app (`Intent.ACTION_VIEW`), clearing temp cache files immediately after saving.
+- **Rust Image Engine (`aether_photo_engine`):**
+  - Parallel YCbCr chroma denoise (5-tap separable blur on `Cb`/`Cr`) and edge-preserving 3x3 bilateral luma denoise.
+  - Multi-scale detail enhancement (fine unsharp mask with deadzone coring + subtle mid-scale clarity).
+  - Optional `HD` mode with 1.5x CatmullRom upscaling for low-resolution images (`< 1800px`, capped at `2400px`).
+  - 4 calibrated 33x33x33 3D LUT styles with tetrahedral interpolation: `Natural`, `Glow`, `Rich`, and `Cool` (plus `Original`).
+  - Fine-tune sliders for `Strength`, `Clarity`, `Light`, and `Warmth`.
+- **Clean Flat UI (No Gradients):**
+  - Inspired by `MyGolas` light neutral palette (`#F3F6FB` canvas, `#FFFFFF` cards, `#E2E8F0` borders, `#18202C` ink, `#7C6EE6` lavender, `#2EB086` mint).
+  - Home screen with auto-cycling recent photo showcase, 3-column thumbnail grid, and single `Pick Photo` CTA.
+  - Interactive Before / After split slider in the editor, `HD` toggle, `Share`, and full-resolution EXIF-preserving `Save` to `DCIM/AetherCam`.
+- **Zero Camera / ML Bloat:** Uses Android Photo Picker (`PickVisualMedia`), `ExifInterface`, and `MediaStore` with no runtime camera or storage permissions required.
 
-## Color Science References
+## Tech Stack
 
-The `Natural` 33x33x33 LUT profile blends natural dynamic-range control (DXOMARK/DPReview iPhone 13/14 notes) with the bright, airy, golden-peach aesthetic popularized by creator iPhone editing recipes (soft highlight compression, lifted shadows and midtones, gentle contrast, and slightly tamed neon greens with zero darkening).
+- **Android:** Kotlin 2.2.10, Jetpack Compose (Material 3), Photo Picker, ExifInterface, MediaStore, Coroutines
+- **Rust Engine:** `image` 0.25 (JPEG/PNG/WebP), `rayon` 1.12, `jni` 0.21
+- **Build Toolchain:** Gradle 9.9.2, AGP 9.5.2, NDK 28.2 (`aarch64-linux-android24-clang`, 16KB page-size aligned)
+
+## Project Structure
+
+```text
+AetherCam/
+  rust-color-engine/     # Rust cdylib crate (LUT, styles, YCbCr enhance, pipeline, JNI)
+  android/               # Native Android app (Kotlin, Jetpack Compose)
+  scripts/               # PowerShell build, cross-compile, and ADB install scripts
+  progress.txt           # Development log
+```
 
 ## Build and Install
 
@@ -43,7 +56,7 @@ cd C:\AetherCam\rust-color-engine
 cargo test
 ```
 
-Rebuild `libaether_color_engine.so`, compile `app-debug.apk`, and install on a connected device via ADB:
+Cross-compile `libaether_photo_engine.so`, build `app-debug.apk`, and install via ADB:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\AetherCam\scripts\build-and-install.ps1 -RebuildRust -Install
@@ -51,16 +64,7 @@ powershell -ExecutionPolicy Bypass -File C:\AetherCam\scripts\build-and-install.
 
 ## Verified Results (Xiaomi POCO F5, Android 15)
 
-- Desktop unit tests (`cargo test`): 7/7 passed in 0.05s (including `Square` and `16:9` crop checks)
-- Native library (`libaether_color_engine.so`, `arm64-v8a`, 16KB aligned): 1037.7 KB
-- Debug APK (`app-debug.apk`): 30.07 MB (includes CameraX Video and offline ML Kit Selfie Segmentation)
-- Live runtime logcat:
-  - `Engine initialized: aether-color-engine 0.1.0`
-  - `Camera bound: mode=PHOTO, lens=1, manualSensor=true, iso=50-877, expNs=73344-1000000000, mf=10.0`
-
-## Roadmap
-
-- [x] v0.1: Rust 3D LUT engine, JNI bridge, CameraX app, MediaStore save
-- [x] v0.2: 33x33x33 selective-HSL LUT, 16MP OIS Camera2Interop capture, auto-save
-- [x] v0.3: iPhone-style dark/translucent UI, chevron drawer, vertical EV drag, aspect ratio crop, grid/level, `VIDEO` / `PHOTO` / `PORTRAIT` / `PRO`
-- [ ] v0.4: `PANO` multi-frame stitching mode and real-time GPU 3D LUT shader for `VIDEO`
+- Rust unit tests (`cargo test`): 6/6 passed (`0.12s`)
+- Native library (`libaether_photo_engine.so`, `arm64-v8a`, 16KB aligned): `1312.4 KB`
+- Debug APK (`app-debug.apk`): `16.71 MB`
+- Live runtime logcat: `Engine initialized: aether-photo-engine 1.0.0` (zero crashes)

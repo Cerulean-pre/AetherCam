@@ -52,9 +52,7 @@ impl Lut3D {
             if line.is_empty() {
                 continue;
             }
-
-            if let Some(rest) = line.strip_prefix("TITLE") {
-                let _ = rest;
+            if line.starts_with("TITLE") {
                 continue;
             }
             if let Some(rest) = line.strip_prefix("LUT_3D_SIZE") {
@@ -63,7 +61,7 @@ impl Lut3D {
                     .parse::<usize>()
                     .map_err(|_| format!("Invalid LUT_3D_SIZE at line {}", line_idx + 1))?;
                 if !(2..=129).contains(&parsed) {
-                    return Err(format!("LUT_3D_SIZE out of range (2..=129): {}", parsed));
+                    return Err(format!("LUT_3D_SIZE out of range: {}", parsed));
                 }
                 size = Some(parsed);
                 data.reserve(parsed * parsed * parsed);
@@ -80,28 +78,19 @@ impl Lut3D {
                 domain_max = parse_triplet(rest, line_idx + 1)?;
                 continue;
             }
-
-            let rgb = parse_triplet(line, line_idx + 1)?;
-            data.push(rgb);
+            data.push(parse_triplet(line, line_idx + 1)?);
         }
 
         let size = size.ok_or_else(|| "Missing LUT_3D_SIZE header".to_string())?;
         let expected = size * size * size;
         if data.len() != expected {
-            return Err(format!(
-                "Expected {} LUT entries for size {}, found {}",
-                expected,
-                size,
-                data.len()
-            ));
+            return Err(format!("Expected {} entries for size {}, found {}", expected, size, data.len()));
         }
-
         for i in 0..3 {
             if (domain_max[i] - domain_min[i]).abs() < f32::EPSILON {
-                return Err(format!("Invalid zero-span domain on channel {}", i));
+                return Err(format!("Zero-span domain on channel {}", i));
             }
         }
-
         Ok(Self {
             size,
             domain_min,
@@ -118,12 +107,9 @@ impl Lut3D {
     #[inline]
     pub fn sample_tetrahedral(&self, rgb: [f32; 3]) -> [f32; 3] {
         let max_idx = (self.size - 1) as f32;
-        let nr = ((rgb[0] - self.domain_min[0]) / (self.domain_max[0] - self.domain_min[0]))
-            .clamp(0.0, 1.0);
-        let ng = ((rgb[1] - self.domain_min[1]) / (self.domain_max[1] - self.domain_min[1]))
-            .clamp(0.0, 1.0);
-        let nb = ((rgb[2] - self.domain_min[2]) / (self.domain_max[2] - self.domain_min[2]))
-            .clamp(0.0, 1.0);
+        let nr = ((rgb[0] - self.domain_min[0]) / (self.domain_max[0] - self.domain_min[0])).clamp(0.0, 1.0);
+        let ng = ((rgb[1] - self.domain_min[1]) / (self.domain_max[1] - self.domain_min[1])).clamp(0.0, 1.0);
+        let nb = ((rgb[2] - self.domain_min[2]) / (self.domain_max[2] - self.domain_min[2])).clamp(0.0, 1.0);
 
         let xr = nr * max_idx;
         let yg = ng * max_idx;
@@ -162,10 +148,7 @@ impl Lut3D {
 
         let mut out = [0.0_f32; 3];
         for i in 0..3 {
-            out[i] = (c000[i]
-                + wa * (a[i] - c000[i])
-                + wb * (b[i] - a[i])
-                + wc * (c[i] - b[i]))
+            out[i] = (c000[i] + wa * (a[i] - c000[i]) + wb * (b[i] - a[i]) + wc * (c[i] - b[i]))
                 .clamp(0.0, 1.0);
         }
         out
@@ -176,21 +159,21 @@ fn parse_triplet(text: &str, line_num: usize) -> Result<[f32; 3], String> {
     let mut parts = text.split_whitespace();
     let r = parts
         .next()
-        .ok_or_else(|| format!("Missing R component at line {}", line_num))?
+        .ok_or_else(|| format!("Missing R at line {}", line_num))?
         .parse::<f32>()
-        .map_err(|_| format!("Invalid R component at line {}", line_num))?;
+        .map_err(|_| format!("Invalid R at line {}", line_num))?;
     let g = parts
         .next()
-        .ok_or_else(|| format!("Missing G component at line {}", line_num))?
+        .ok_or_else(|| format!("Missing G at line {}", line_num))?
         .parse::<f32>()
-        .map_err(|_| format!("Invalid G component at line {}", line_num))?;
+        .map_err(|_| format!("Invalid G at line {}", line_num))?;
     let b = parts
         .next()
-        .ok_or_else(|| format!("Missing B component at line {}", line_num))?
+        .ok_or_else(|| format!("Missing B at line {}", line_num))?
         .parse::<f32>()
-        .map_err(|_| format!("Invalid B component at line {}", line_num))?;
+        .map_err(|_| format!("Invalid B at line {}", line_num))?;
     if parts.next().is_some() {
-        return Err(format!("Unexpected extra token at line {}", line_num));
+        return Err(format!("Extra token at line {}", line_num));
     }
     Ok([r, g, b])
 }
