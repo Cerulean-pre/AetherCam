@@ -31,6 +31,7 @@ import com.aethercam.app.camera.AspectRatioOption
 import com.aethercam.app.camera.CameraBindingInfo
 import com.aethercam.app.camera.CameraController
 import com.aethercam.app.camera.CameraMode
+import com.aethercam.app.camera.CameraPreferences
 import com.aethercam.app.camera.ProSettings
 import com.aethercam.app.camera.TimerOption
 import com.aethercam.app.camera.rememberDeviceRollDegrees
@@ -89,20 +90,22 @@ class MainActivity : ComponentActivity() {
                     hasAudioPermission = granted
                 }
 
+                val cameraPrefs = remember { CameraPreferences(context) }
+                val initialSettings = remember { cameraPrefs.load() }
                 val cameraController = remember { CameraController(context) }
                 var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
                 var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
-                var cameraMode by remember { mutableStateOf(CameraMode.PHOTO) }
-                var aspectRatio by remember { mutableStateOf(AspectRatioOption.RATIO_4_3) }
-                var timerOption by remember { mutableStateOf(TimerOption.OFF) }
-                var showGrid by remember { mutableStateOf(false) }
-                var showLevel by remember { mutableStateOf(false) }
+                var cameraMode by remember { mutableStateOf(initialSettings.cameraMode) }
+                var aspectRatio by remember { mutableStateOf(initialSettings.aspectRatio) }
+                var timerOption by remember { mutableStateOf(initialSettings.timerOption) }
+                var showGrid by remember { mutableStateOf(initialSettings.showGrid) }
+                var showLevel by remember { mutableStateOf(initialSettings.showLevel) }
                 var isDrawerOpen by remember { mutableStateOf(false) }
-                var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
+                var flashMode by remember { mutableIntStateOf(initialSettings.flashMode) }
                 var exposureIndex by remember { mutableIntStateOf(0) }
                 var proSettings by remember { mutableStateOf(ProSettings()) }
-                var selectedPreset by remember { mutableStateOf(ColorPresetOption.NATURAL) }
-                var lutStrength by remember { mutableFloatStateOf(0.85f) }
+                var selectedPreset by remember { mutableStateOf(initialSettings.selectedPreset) }
+                var lutStrength by remember { mutableFloatStateOf(initialSettings.lutStrength) }
                 var bindingInfo by remember { mutableStateOf(CameraBindingInfo()) }
 
                 var isProcessing by remember { mutableStateOf(false) }
@@ -199,40 +202,62 @@ class MainActivity : ComponentActivity() {
                     onSelectMode = { nextMode ->
                         if (nextMode != cameraMode && !isRecording) {
                             cameraMode = nextMode
+                            cameraPrefs.setCameraMode(nextMode)
                             isDrawerOpen = false
                             if (nextMode == CameraMode.VIDEO && !hasAudioPermission) {
                                 audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         }
                     },
-                    onSelectAspectRatio = { aspectRatio = it },
+                    onSelectAspectRatio = {
+                        aspectRatio = it
+                        cameraPrefs.setAspectRatio(it)
+                    },
                     onCycleTimer = {
-                        timerOption = when (timerOption) {
+                        val next = when (timerOption) {
                             TimerOption.OFF -> TimerOption.SEC_3
                             TimerOption.SEC_3 -> TimerOption.SEC_10
                             TimerOption.SEC_10 -> TimerOption.OFF
                         }
+                        timerOption = next
+                        cameraPrefs.setTimerOption(next)
                     },
-                    onToggleGrid = { showGrid = !showGrid },
-                    onToggleLevel = { showLevel = !showLevel },
+                    onToggleGrid = {
+                        val next = !showGrid
+                        showGrid = next
+                        cameraPrefs.setShowGrid(next)
+                    },
+                    onToggleLevel = {
+                        val next = !showLevel
+                        showLevel = next
+                        cameraPrefs.setShowLevel(next)
+                    },
                     onSetDrawerOpen = { isDrawerOpen = it },
                     onProSettingsChange = { updated ->
                         proSettings = updated
                         cameraController.applyProSettings(updated, bindingInfo.proCaps)
                     },
-                    onSelectPreset = { selectedPreset = it },
-                    onLutStrengthChange = { lutStrength = it },
+                    onSelectPreset = {
+                        selectedPreset = it
+                        cameraPrefs.setSelectedPreset(it)
+                    },
+                    onLutStrengthChange = {
+                        lutStrength = it
+                        cameraPrefs.setLutStrength(it)
+                    },
                     onExposureChange = { idx ->
                         exposureIndex = idx
                         cameraController.setExposureIndex(idx)
                     },
                     onToggleFlash = {
-                        flashMode = when (flashMode) {
+                        val next = when (flashMode) {
                             ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO
                             ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON
                             else -> ImageCapture.FLASH_MODE_OFF
                         }
-                        cameraController.setFlashMode(flashMode)
+                        flashMode = next
+                        cameraPrefs.setFlashMode(next)
+                        cameraController.setFlashMode(next)
                     },
                     onSwitchCamera = {
                         lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {

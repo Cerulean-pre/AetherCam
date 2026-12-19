@@ -69,23 +69,15 @@ import kotlin.math.roundToInt
 @Composable
 fun GridOverlay(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.fillMaxSize()) {
-        val shadowColor = Color.Black.copy(alpha = 0.28f)
-        val lineColor = Color.White.copy(alpha = 0.62f)
-        val shadowStroke = 1.2.dp.toPx()
-        val lineStroke = 0.6.dp.toPx()
+        val lineColor = Color.White.copy(alpha = 0.72f)
+        val lineStroke = 1.1.dp.toPx()
         val thirdW = size.width / 3f
         val thirdH = size.height / 3f
 
-        val lines = listOf(
-            Offset(thirdW, 0f) to Offset(thirdW, size.height),
-            Offset(thirdW * 2f, 0f) to Offset(thirdW * 2f, size.height),
-            Offset(0f, thirdH) to Offset(size.width, thirdH),
-            Offset(0f, thirdH * 2f) to Offset(size.width, thirdH * 2f),
-        )
-        for ((start, end) in lines) {
-            drawLine(shadowColor, start, end, shadowStroke)
-            drawLine(lineColor, start, end, lineStroke)
-        }
+        drawLine(lineColor, Offset(thirdW, 0f), Offset(thirdW, size.height), lineStroke)
+        drawLine(lineColor, Offset(thirdW * 2f, 0f), Offset(thirdW * 2f, size.height), lineStroke)
+        drawLine(lineColor, Offset(0f, thirdH), Offset(size.width, thirdH), lineStroke)
+        drawLine(lineColor, Offset(0f, thirdH * 2f), Offset(size.width, thirdH * 2f), lineStroke)
     }
 }
 

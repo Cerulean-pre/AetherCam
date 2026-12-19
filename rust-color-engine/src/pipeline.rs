@@ -173,6 +173,9 @@ pub fn process_image_file_with_lut(
     let height = rgb.height();
 
     let grade_start = Instant::now();
+    if strength > 0.0 {
+        crate::enhance::enhance_rgb_buffer(rgb.as_mut(), width as usize, height as usize);
+    }
     process_rgb_buffer(rgb.as_mut(), width as usize, lut, strength);
     let grade_ms = grade_start.elapsed().as_millis() as u64;
 

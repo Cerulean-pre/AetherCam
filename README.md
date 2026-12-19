@@ -16,14 +16,16 @@ flowchart LR
     F --> G[DCIM/AetherCam + Viewer]
 ```
 
-## Key Features (v0.3.1)
+## Key Features (v0.3.2)
 
 - **iPhone-Inspired Dark / Translucent UI:** Pure black framing for `4:3`, `1:1`, and `9:16` ratios; edge-to-edge full-bleed viewfinder with semi-transparent dark top/bottom chrome in `Full` and `VIDEO` modes.
-- **Chevron Options Drawer (`v` / `^`):** Tap or swipe down the top bar to toggle Flash, Ratio (`1:1 | 4:3 | 9:16 | Full` with matching Rust center-crop), Timer (`Off / 3s / 10s`), crisp `3x3` hairline Grid, and Gravity Horizon Level.
+- **Persistent Settings:** `CameraPreferences` (`SharedPreferences`) remembers Grid, Level, Aspect Ratio, Timer, Flash, Camera Mode, Pro LUT preset, and LUT strength across app restarts.
+- **Chevron Options Drawer (`v` / `^`):** Tap or swipe down the top bar to toggle Flash, Ratio (`1:1 | 4:3 | 9:16 | Full` with matching Rust center-crop), Timer (`Off / 3s / 10s`), crisp white `3x3` Grid (`1.1dp`), and Gravity Horizon Level.
 - **Direct Viewfinder Exposure:** Tap anywhere to focus (yellow focus square + sun icon), then drag vertically to adjust exposure compensation live.
+- **Rust Denoise + Clarity + Color Pipeline:** Parallel YCbCr chroma denoise (5-tap separable on `Cb`/`Cr`), edge-preserving 3x3 bilateral luma denoise, thresholded unsharp mask with deadzone coring (avoids sharpening flat wall noise), followed by a 33x33x33 LUT (`85%` default strength, crisp deep blacks, airy midtones, warm golden-peach tone).
 - **4 Camera Modes:**
   - `VIDEO`: FHD MP4 recording with optional audio, live red duration pill, torch flash support, saved to `DCIM/AetherCam`.
-  - `PHOTO`: Clean native ISP `CAPTURE_MODE_MAXIMIZE_QUALITY` (preserving hardware MFNR and default OIS/sharpening) graded at `85%` strength through the bright, warm golden-peach Rust 33x33x33 LUT, auto-saved to `DCIM/AetherCam`.
+  - `PHOTO`: Clean native ISP `CAPTURE_MODE_MAXIMIZE_QUALITY` graded through the Rust enhance + LUT pipeline, auto-saved to `DCIM/AetherCam`.
   - `PORTRAIT`: Auto 2x framing + offline ML Kit Selfie Segmentation background blur blended smoothly after Rust grading.
   - `PRO`: Real Camera2 manual controls (`ISO`, `Shutter`, `White Balance`, `Manual Focus`) plus `LUT` preset and strength controls.
 - **Direct Native Gallery Link:** Bottom-left thumbnail automatically tracks the latest capture via `MediaStore` and opens straight into the system Gallery app (`Intent.ACTION_VIEW`), clearing temp cache files immediately after saving.

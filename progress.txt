@@ -89,3 +89,18 @@ v0.3.1 Fixes (2026-12-19 22:13):
   - libaether_color_engine.so: 1037.7 KB (7.56s release)
   - Gradle assembleDebug: BUILD SUCCESSFUL in 12s (zero Kotlin warnings), APK 31.09 MB
   - Live POCO F5 logcat: Engine initialized: aether-color-engine 0.1.0; Camera bound: mode=PHOTO, lens=1, manualSensor=true, iso=50-877, expNs=73344-1000000000, mf=10.0
+
+v0.3.2 Upgrade (2026-12-19 22:24):
+- Comparison analysis of uploaded photos (both ~1500x2000 uploaded scale, ~520-537 KB): AetherCam photo showed indoor color speckles on walls/blanket, softer micro-detail, and milky black point (shadow_lift 0.022), caused by Xiaomi HAL locking proprietary multi-frame MFNR exclusively to stock Camera app + lack of chroma/luma denoise & sharpening in Rust.
+- Added rust-color-engine/src/enhance.rs (parallel YCbCr pipeline with rayon):
+  - Separable 5-tap chroma denoise on Cb/Cr planes (kills color speckles without softening edges).
+  - Edge-preserving 3x3 bilateral luma denoise (edge_thresh=10.0).
+  - Thresholded unsharp mask with deadzone coring (deadzone=3.5, amount=0.55, clamp ±26) so fabric/guitar edges sharpen cleanly without boosting wall noise.
+- Fixed milky shadows in presets.rs Natural profile: shadow_lift 0.005, midtone_lift 0.012, contrast 1.03, saturation 1.02, mid_tint [0.010, 0.003, -0.008].
+- Cleaned up GridOverlay: removed dark backing line, set clean crisp white 1.1dp (alpha 0.72).
+- Added CameraPreferences.kt (SharedPreferences "aethercam_prefs") persisting Grid, Level, Aspect Ratio, Timer, Flash, Camera Mode, Pro LUT preset, and LUT strength across app restarts.
+- Verification:
+  - cargo test: 8/8 passed (0.04s) including enhance_reduces_chroma_noise_and_preserves_sharp_edge.
+  - libaether_color_engine.so: 1094.3 KB (8.77s release).
+  - Gradle assembleDebug: BUILD SUCCESSFUL in 8s (zero Kotlin warnings), APK 31.15 MB.
+  - Live POCO F5 logcat: Engine initialized: aether-color-engine 0.1.0; Camera bound: mode=PHOTO, lens=1, manualSensor=true, iso=50-877, expNs=73344-1000000000, mf=10.0.

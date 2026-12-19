@@ -1,3 +1,4 @@
+pub mod enhance;
 pub mod jni_bridge;
 pub mod lut;
 pub mod pipeline;
@@ -178,5 +179,58 @@ LUT_3D_SIZE 2
         let wide_l = crop_to_aspect(landscape, AspectRatio::Ratio16x9);
         assert_eq!(wide_l.width(), 400);
         assert_eq!(wide_l.height(), 225);
+    }
+
+    #[test]
+    fn enhance_reduces_chroma_noise_and_preserves_sharp_edge() {
+        let w = 16usize;
+        let h = 16usize;
+        let mut noisy = vec![0u8; w * h * 3];
+        for y in 0..h {
+            for x in 0..w {
+                let idx = (y * w + x) * 3;
+                let alt = if (x + y) % 2 == 0 { 1i16 } else { -1i16 };
+                noisy[idx] = (140 + alt * 20) as u8;
+                noisy[idx + 1] = 140;
+                noisy[idx + 2] = (140 - alt * 20) as u8;
+            }
+        }
+        let chroma_var_before: i32 = noisy
+            .chunks_exact(3)
+            .map(|p| (p[0] as i32 - p[2] as i32).abs())
+            .sum();
+
+        crate::enhance::enhance_rgb_buffer(&mut noisy, w, h);
+
+        let chroma_var_after: i32 = noisy
+            .chunks_exact(3)
+            .map(|p| (p[0] as i32 - p[2] as i32).abs())
+            .sum();
+        assert!(
+            chroma_var_after < chroma_var_before / 2,
+            "expected chroma noise reduction: before={} after={}",
+            chroma_var_before,
+            chroma_var_after
+        );
+
+        let mut edge = vec![0u8; w * h * 3];
+        for y in 0..h {
+            for x in 0..w {
+                let val = if x < w / 2 { 40u8 } else { 210u8 };
+                let idx = (y * w + x) * 3;
+                edge[idx] = val;
+                edge[idx + 1] = val;
+                edge[idx + 2] = val;
+            }
+        }
+        crate::enhance::enhance_rgb_buffer(&mut edge, w, h);
+        let left_px = edge[(8 * w + 7) * 3];
+        let right_px = edge[(8 * w + 8) * 3];
+        assert!(
+            right_px.saturating_sub(left_px) >= 165,
+            "expected sharp edge preserved: left={} right={}",
+            left_px,
+            right_px
+        );
     }
 }
