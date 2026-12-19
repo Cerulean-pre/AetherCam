@@ -1,0 +1,27 @@
+# AetherCam Progress Log
+
+Project: AetherCam (Android Native Kotlin + Jetpack Compose + CameraX + Rust Color Engine via JNI)
+Repository: https://github.com/Cerulean-pre/AetherCam.git
+Local Path: C:\AetherCam
+Target Device: Xiaomi POCO F5 (Android 15, API 35, arm64-v8a, ADB serial 437d07f8)
+Verified Toolchain:
+- Rust: 1.100.1 (targets: aarch64-linux-android, x86_64-pc-windows-msvc)
+- CARGO_TARGET_DIR: C:\cargo-target
+- Java: 24.0.2
+- Android SDK: C:\Users\USER\AppData\Local\Android\Sdk (platforms: android-36, android-37.0)
+- Android NDK: 28.2.13676358 (linker: aarch64-linux-android24-clang.cmd)
+
+Phases:
+- [x] Phase 1: Scaffold rust-color-engine + 3D LUT (.cube) & tetrahedral interpolation + presets + Rayon pipeline + JNI bridge + unit tests + ARM64 .so cross-compile script
+- [ ] Phase 2: Scaffold Android project (Kotlin + Jetpack Compose) + JNI handshake verification
+- [ ] Phase 3: CameraX preview, tap-to-focus, exposure slider, ImageCapture MAXIMIZE_QUALITY + Extensions check
+- [ ] Phase 4: Wire capture -> Rust processImage -> before/after preview compare -> MediaStore save + EXIF copy
+- [ ] Phase 5: Build APK, install & verify on POCO F5 via ADB
+
+Phase 1 Verification (2026-12-19):
+- cargo test (desktop): 6 passed, 0 failed (0.03s)
+- scripts/build-rust-android.ps1 (aarch64-linux-android --release, 16KB page alignment): succeeded in 1m00s
+- Output binary: android/app/src/main/jniLibs/arm64-v8a/libaether_color_engine.so (1030.4 KB / 1055096 bytes)
+- Git: connected to origin https://github.com/Cerulean-pre/AetherCam.git on branch main
+
+Status: Phase 1 complete. Waiting for user approval to start Phase 2.

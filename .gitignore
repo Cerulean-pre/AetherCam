@@ -1,0 +1,23 @@
+# Rust build artifacts & local linker config
+rust-color-engine/target/
+rust-color-engine/.cargo/config.toml
+
+# Android build artifacts & local configuration
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/jniLibs/**/*.so
+
+# Binaries & signing keys
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# IDE & OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

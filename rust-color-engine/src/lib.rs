@@ -1,0 +1,145 @@
+pub mod jni_bridge;
+pub mod lut;
+pub mod pipeline;
+pub mod presets;
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use image::{Rgb, RgbImage};
+
+    use crate::lut::Lut3D;
+    use crate::pipeline::{process_image_file, process_rgb_buffer, ProcessConfig};
+    use crate::presets::{get_preset_lut, ColorPreset};
+
+    #[test]
+    fn cube_parser_parses_valid_2x2x2() {
+        let cube = "\
+# Sample identity 2x2x2 LUT
+TITLE \"Test Identity\"
+LUT_3D_SIZE 2
+DOMAIN_MIN 0.0 0.0 0.0
+DOMAIN_MAX 1.0 1.0 1.0
+0.0 0.0 0.0
+1.0 0.0 0.0
+0.0 1.0 0.0
+1.0 1.0 0.0
+0.0 0.0 1.0
+1.0 0.0 1.0
+0.0 1.0 1.0
+1.0 1.0 1.0
+";
+        let lut = Lut3D::from_cube_str(cube).expect("valid .cube should parse");
+        assert_eq!(lut.size, 2);
+        assert_eq!(lut.data.len(), 8);
+        let sample = lut.sample_tetrahedral([0.25, 0.5, 0.75]);
+        assert!((sample[0] - 0.25).abs() < 1e-5);
+        assert!((sample[1] - 0.5).abs() < 1e-5);
+        assert!((sample[2] - 0.75).abs() < 1e-5);
+    }
+
+    #[test]
+    fn cube_parser_rejects_wrong_entry_count() {
+        let cube = "\
+LUT_3D_SIZE 2
+0.0 0.0 0.0
+1.0 0.0 0.0
+";
+        let err = Lut3D::from_cube_str(cube).unwrap_err();
+        assert!(err.contains("Expected 8"));
+    }
+
+    #[test]
+    fn tetrahedral_identity_exact_across_all_six_orderings() {
+        let lut = Lut3D::identity(17);
+        let cases = [
+            [0.83, 0.41, 0.12],
+            [0.83, 0.12, 0.41],
+            [0.41, 0.12, 0.83],
+            [0.41, 0.83, 0.12],
+            [0.12, 0.83, 0.41],
+            [0.12, 0.41, 0.83],
+            [0.0, 0.0, 0.0],
+            [1.0, 1.0, 1.0],
+        ];
+        for rgb in cases {
+            let out = lut.sample_tetrahedral(rgb);
+            for i in 0..3 {
+                assert!(
+                    (out[i] - rgb[i]).abs() < 1e-5,
+                    "Mismatch for {:?} ch {}: got {}",
+                    rgb,
+                    i,
+                    out[i]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn zero_strength_leaves_buffer_unchanged() {
+        let lut = get_preset_lut(ColorPreset::WarmFilm);
+        let original = vec![12u8, 128, 240, 200, 150, 100];
+        let mut buf = original.clone();
+        process_rgb_buffer(&mut buf, 2, lut, 0.0);
+        assert_eq!(buf, original);
+    }
+
+    #[test]
+    fn natural_preset_softens_highlights_and_keeps_gray_balanced() {
+        let lut = get_preset_lut(ColorPreset::Natural);
+        let bright = lut.sample_tetrahedral([0.92, 0.92, 0.92]);
+        assert!(bright[0] < 0.92, "expected highlight roll-off below 0.92");
+        assert!(
+            (bright[0] - bright[2]).abs() < 0.03,
+            "neutral bright gray should stay balanced: {:?}",
+            bright
+        );
+
+        let mid = lut.sample_tetrahedral([0.5, 0.5, 0.5]);
+        assert!(
+            (mid[0] - mid[2]).abs() < 0.04,
+            "neutral mid gray should stay near neutral: {:?}",
+            mid
+        );
+    }
+
+    #[test]
+    fn process_image_file_rotates_and_writes_jpeg() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir: PathBuf = std::env::temp_dir().join(format!("aethercam_test_{}", unique));
+        std::fs::create_dir_all(&dir).unwrap();
+        let input_path = dir.join("in.jpg");
+        let output_path = dir.join("out.jpg");
+
+        let img = RgbImage::from_fn(32, 16, |x, y| {
+            Rgb([(x * 7) as u8, (y * 15) as u8, 128])
+        });
+        img.save(&input_path).unwrap();
+
+        let metrics = process_image_file(
+            &input_path,
+            &output_path,
+            ProcessConfig {
+                preset: ColorPreset::Natural,
+                strength: 1.0,
+                rotation_degrees: 90,
+                jpeg_quality: 94,
+            },
+        )
+        .expect("pipeline should succeed");
+
+        assert_eq!(metrics.width, 16);
+        assert_eq!(metrics.height, 32);
+        let out_img = image::open(&output_path).unwrap();
+        assert_eq!(out_img.width(), 16);
+        assert_eq!(out_img.height(), 32);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
