@@ -77,3 +77,15 @@ Next (v0.4 backlog):
 - [ ] PANO multi-frame stitching engine
 - [ ] Real-time OpenGL ES / Vulkan 3D LUT shader for VIDEO mode so video matches PHOTO color profile
 - [ ] Verify Video recording, Portrait bokeh speed, and Pro manual controls with real shots on POCO F5
+
+v0.3.1 Fixes (2026-12-19 22:13):
+- Fixed blurry/grainy captures: removed Camera2Interop ImageCapture overrides (EDGE_MODE_FAST, NOISE_REDUCTION_MODE, etc.) that bypassed Xiaomi Spectra HAL default MFNR and sharpening; only touch Camera2CameraControl when actively in PRO mode (hasAppliedProOptions guard).
+- Recalibrated Natural 33x33x33 LUT toward brighter, airy, golden-peach viral iPhone social-media tone (shadow_lift 0.022, midtone_lift 0.018, contrast 0.99, saturation 1.03, warm mid_tint [0.012, 0.004, -0.010], zero green/blue darkening) at default 85% strength (matching user's preferred v0.1 look).
+- Refined 3x3 GridOverlay to razor-thin crisp hairlines (0.6dp white + 1.2dp soft dark backing), bounded properly inside visible area on Full mode.
+- Renamed 16:9 selector label to 9:16 (1:1 | 4:3 | 9:16 | Full).
+- Removed ReviewScreen; bottom-left thumbnail now queries MediaStore latest AetherCam media and opens directly in the native system Gallery via Intent.ACTION_VIEW. Temp raw/graded cache files deleted immediately after MediaStore save.
+- Verification:
+  - cargo test: 7/7 passed (0.04s)
+  - libaether_color_engine.so: 1037.7 KB (7.56s release)
+  - Gradle assembleDebug: BUILD SUCCESSFUL in 12s (zero Kotlin warnings), APK 31.09 MB
+  - Live POCO F5 logcat: Engine initialized: aether-color-engine 0.1.0; Camera bound: mode=PHOTO, lens=1, manualSensor=true, iso=50-877, expNs=73344-1000000000, mf=10.0

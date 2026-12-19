@@ -274,12 +274,22 @@ fun CameraScreen(
                 },
             )
 
+            val overlayModifier = if (isFullEdge) {
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(top = 48.dp, bottom = 186.dp)
+            } else {
+                Modifier.fillMaxSize()
+            }
+
             if (showGrid) {
-                GridOverlay()
+                GridOverlay(modifier = overlayModifier)
             }
 
             if (showLevel) {
-                HorizonLevelOverlay(rollDegrees = rollDegrees)
+                HorizonLevelOverlay(rollDegrees = rollDegrees, modifier = overlayModifier)
             }
 
             val fp = focusPoint
@@ -352,7 +362,7 @@ fun CameraScreen(
             ) {
                 val frameRatio = when (aspectRatio) {
                     AspectRatioOption.SQUARE -> 1f
-                    AspectRatioOption.RATIO_16_9 -> 9f / 16f
+                    AspectRatioOption.RATIO_9_16 -> 9f / 16f
                     else -> 3f / 4f
                 }
                 previewContent(

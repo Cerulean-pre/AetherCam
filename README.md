@@ -16,21 +16,21 @@ flowchart LR
     F --> G[DCIM/AetherCam + Viewer]
 ```
 
-## Key Features (v0.3)
+## Key Features (v0.3.1)
 
-- **iPhone-Inspired Dark / Translucent UI:** Pure black framing for `4:3`, `1:1`, and `16:9` ratios; edge-to-edge full-bleed viewfinder with semi-transparent dark top/bottom chrome in `Full` and `VIDEO` modes.
-- **Chevron Options Drawer (`v` / `^`):** Tap or swipe down the top bar to toggle Flash, Ratio (`Square | 4:3 | 16:9 | Full` with matching Rust center-crop), Timer (`Off / 3s / 10s`), `3x3` Grid, and Gravity Horizon Level.
+- **iPhone-Inspired Dark / Translucent UI:** Pure black framing for `4:3`, `1:1`, and `9:16` ratios; edge-to-edge full-bleed viewfinder with semi-transparent dark top/bottom chrome in `Full` and `VIDEO` modes.
+- **Chevron Options Drawer (`v` / `^`):** Tap or swipe down the top bar to toggle Flash, Ratio (`1:1 | 4:3 | 9:16 | Full` with matching Rust center-crop), Timer (`Off / 3s / 10s`), crisp `3x3` hairline Grid, and Gravity Horizon Level.
 - **Direct Viewfinder Exposure:** Tap anywhere to focus (yellow focus square + sun icon), then drag vertically to adjust exposure compensation live.
 - **4 Camera Modes:**
   - `VIDEO`: FHD MP4 recording with optional audio, live red duration pill, torch flash support, saved to `DCIM/AetherCam`.
-  - `PHOTO`: 16MP native 4:3 capture, hardware OIS, high-quality NR/CA, calmer edge sharpening, Rust iPhone 13/14 calibrated 33x33x33 LUT, auto-save.
+  - `PHOTO`: Clean native ISP `CAPTURE_MODE_MAXIMIZE_QUALITY` (preserving hardware MFNR and default OIS/sharpening) graded at `85%` strength through the bright, warm golden-peach Rust 33x33x33 LUT, auto-saved to `DCIM/AetherCam`.
   - `PORTRAIT`: Auto 2x framing + offline ML Kit Selfie Segmentation background blur blended smoothly after Rust grading.
   - `PRO`: Real Camera2 manual controls (`ISO`, `Shutter`, `White Balance`, `Manual Focus`) plus `LUT` preset and strength controls.
-- **Minimalist Viewer:** Tap the bottom-left thumbnail to inspect the last photo/video, press-and-hold photos to reveal `ORIGINAL`, or delete directly from `MediaStore`.
+- **Direct Native Gallery Link:** Bottom-left thumbnail automatically tracks the latest capture via `MediaStore` and opens straight into the system Gallery app (`Intent.ACTION_VIEW`), clearing temp cache files immediately after saving.
 
 ## Color Science References
 
-The `Natural` 33x33x33 LUT profile targets the balanced traits documented for the iPhone 13/14 era (Smart HDR 4 and Photonic Engine) in technical reviews by DXOMARK and DPReview: natural skin-tone fidelity without orange/yellow shifts, smooth highlight roll-off with specular desaturation, clean blacks, and subdued organic greens.
+The `Natural` 33x33x33 LUT profile blends natural dynamic-range control (DXOMARK/DPReview iPhone 13/14 notes) with the bright, airy, golden-peach aesthetic popularized by creator iPhone editing recipes (soft highlight compression, lifted shadows and midtones, gentle contrast, and slightly tamed neon greens with zero darkening).
 
 ## Build and Install
 

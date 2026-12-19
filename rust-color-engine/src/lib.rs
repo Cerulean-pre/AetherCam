@@ -96,25 +96,25 @@ LUT_3D_SIZE 2
         let bright = lut.sample_tetrahedral([0.92, 0.92, 0.92]);
         assert!(bright[0] < 0.92, "expected highlight roll-off below 0.92");
         assert!(
-            (bright[0] - bright[2]).abs() < 0.015,
-            "neutral bright gray should stay balanced: {:?}",
+            (bright[0] - bright[2]).abs() < 0.035,
+            "neutral bright gray should stay warm-balanced: {:?}",
             bright
         );
 
         let mid = lut.sample_tetrahedral([0.5, 0.5, 0.5]);
         assert!(
-            (mid[0] - mid[2]).abs() < 0.015,
-            "neutral mid gray should stay near neutral: {:?}",
+            mid[0] >= 0.50,
+            "expected airy midtone lift without darkening: {:?}",
+            mid
+        );
+        assert!(
+            (mid[0] - mid[2]).abs() < 0.035,
+            "neutral mid gray should stay warm-balanced: {:?}",
             mid
         );
 
         let neon_green = [0.2, 0.85, 0.2];
         let calm_green = lut.sample_tetrahedral(neon_green);
-        assert!(
-            calm_green[1] < neon_green[1],
-            "expected neon green luminance to deepen: {:?}",
-            calm_green
-        );
         let orig_chroma = neon_green[1] - neon_green[0].min(neon_green[2]);
         let new_chroma = calm_green[1] - calm_green[0].min(calm_green[2]);
         assert!(

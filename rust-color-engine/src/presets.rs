@@ -28,6 +28,7 @@ struct ToneParams {
     spec_desat_start: f32,
     spec_desat_amount: f32,
     shadow_lift: f32,
+    midtone_lift: f32,
     saturation: f32,
     high_sat_rolloff: f32,
     contrast: f32,
@@ -44,31 +45,33 @@ pub fn get_preset_lut(preset: ColorPreset) -> &'static Lut3D {
     match preset {
         ColorPreset::Natural => NATURAL_LUT.get_or_init(|| {
             build_preset_lut(ToneParams {
-                knee: 0.60,
-                shoulder_strength: 0.58,
-                spec_desat_start: 0.78,
-                spec_desat_amount: 0.30,
-                shadow_lift: 0.004,
-                saturation: 0.96,
+                knee: 0.62,
+                shoulder_strength: 0.52,
+                spec_desat_start: 0.80,
+                spec_desat_amount: 0.25,
+                shadow_lift: 0.022,
+                midtone_lift: 0.018,
+                saturation: 1.03,
                 high_sat_rolloff: 0.14,
-                contrast: 1.04,
-                mid_tint: [0.003, 0.001, -0.003],
+                contrast: 0.99,
+                mid_tint: [0.012, 0.004, -0.010],
                 shadow_tint: [0.0, 0.0, 0.0],
                 selective_hsl: true,
             })
         }),
         ColorPreset::WarmFilm => WARM_FILM_LUT.get_or_init(|| {
             build_preset_lut(ToneParams {
-                knee: 0.56,
-                shoulder_strength: 0.72,
-                spec_desat_start: 0.75,
-                spec_desat_amount: 0.25,
-                shadow_lift: 0.024,
-                saturation: 0.90,
-                high_sat_rolloff: 0.22,
-                contrast: 0.98,
-                mid_tint: [0.020, 0.006, -0.018],
-                shadow_tint: [-0.004, 0.002, 0.008],
+                knee: 0.58,
+                shoulder_strength: 0.65,
+                spec_desat_start: 0.78,
+                spec_desat_amount: 0.24,
+                shadow_lift: 0.028,
+                midtone_lift: 0.022,
+                saturation: 0.98,
+                high_sat_rolloff: 0.18,
+                contrast: 0.97,
+                mid_tint: [0.020, 0.007, -0.018],
+                shadow_tint: [-0.003, 0.002, 0.007],
                 selective_hsl: true,
             })
         }),
@@ -78,10 +81,11 @@ pub fn get_preset_lut(preset: ColorPreset) -> &'static Lut3D {
                 shoulder_strength: 0.42,
                 spec_desat_start: 0.84,
                 spec_desat_amount: 0.20,
-                shadow_lift: 0.004,
-                saturation: 0.97,
+                shadow_lift: 0.012,
+                midtone_lift: 0.008,
+                saturation: 0.99,
                 high_sat_rolloff: 0.10,
-                contrast: 1.01,
+                contrast: 1.00,
                 mid_tint: [0.0, 0.0, 0.0],
                 shadow_tint: [0.0, 0.0, 0.0],
                 selective_hsl: false,
@@ -130,7 +134,10 @@ fn apply_tone_curve(srgb: [f32; 3], params: &ToneParams) -> [f32; 3] {
     ];
 
     for ch in &mut graded {
-        let lifted = *ch + params.shadow_lift * (1.0 - *ch) * (1.0 - *ch);
+        let v = *ch;
+        let lifted = v
+            + params.shadow_lift * (1.0 - v) * (1.0 - v)
+            + params.midtone_lift * 4.0 * v * (1.0 - v);
         let centered = lifted - 0.5;
         let contrasted = 0.5 + centered * params.contrast;
         *ch = contrasted.clamp(0.0, 1.0);
@@ -171,7 +178,6 @@ fn apply_selective_hsl(rgb: [f32; 3]) -> [f32; 3] {
 
     let sat_mask = (s / 0.15).clamp(0.0, 1.0);
     let mid_bell = (4.0 * l * (1.0 - l)).clamp(0.0, 1.0);
-    let bright_weight = ((l - 0.35) / 0.65).clamp(0.0, 1.0);
 
     let skin_w = hue_weight(h, 26.0, 16.0) * sat_mask;
     let yellow_w = hue_weight(h, 58.0, 15.0) * sat_mask;
@@ -179,22 +185,20 @@ fn apply_selective_hsl(rgb: [f32; 3]) -> [f32; 3] {
     let sky_w = hue_weight(h, 215.0, 22.0) * sat_mask;
     let red_w = hue_weight(h, 0.0, 16.0) * sat_mask;
 
-    h += -2.0 * skin_w;
-    h += 6.5 * green_w;
-    h += -2.5 * sky_w;
+    h += -1.5 * skin_w;
+    h += 4.5 * green_w;
+    h += -1.5 * sky_w;
     h = h.rem_euclid(360.0);
 
     let sat_mult = 1.0
-        + (-0.04) * skin_w
-        + (-0.12) * yellow_w
-        + (-0.16) * green_w
-        + (-0.08) * sky_w
-        + (-0.06) * red_w;
+        + (-0.02) * skin_w
+        + (-0.06) * yellow_w
+        + (-0.08) * green_w
+        + (-0.02) * sky_w
+        + (-0.04) * red_w;
     s = (s * sat_mult).clamp(0.0, 1.0);
 
-    l += 0.012 * skin_w * mid_bell;
-    l += -0.022 * green_w;
-    l += -0.014 * sky_w * bright_weight;
+    l += 0.016 * skin_w * mid_bell;
     l = l.clamp(0.0, 1.0);
 
     hsl_to_rgb(h, s, l)

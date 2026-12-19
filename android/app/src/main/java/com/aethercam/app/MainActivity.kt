@@ -1,9 +1,11 @@
 package com.aethercam.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.provider.MediaStore
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,12 +34,11 @@ import com.aethercam.app.camera.CameraMode
 import com.aethercam.app.camera.ProSettings
 import com.aethercam.app.camera.TimerOption
 import com.aethercam.app.camera.rememberDeviceRollDegrees
-import com.aethercam.app.imaging.GradedResult
+import com.aethercam.app.imaging.LatestMedia
 import com.aethercam.app.imaging.PhotoProcessor
 import com.aethercam.app.ui.AetherCamTheme
 import com.aethercam.app.ui.CameraScreen
 import com.aethercam.app.ui.PermissionRequestScreen
-import com.aethercam.app.ui.ReviewScreen
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -101,7 +102,7 @@ class MainActivity : ComponentActivity() {
                 var exposureIndex by remember { mutableIntStateOf(0) }
                 var proSettings by remember { mutableStateOf(ProSettings()) }
                 var selectedPreset by remember { mutableStateOf(ColorPresetOption.NATURAL) }
-                var lutStrength by remember { mutableFloatStateOf(1.0f) }
+                var lutStrength by remember { mutableFloatStateOf(0.85f) }
                 var bindingInfo by remember { mutableStateOf(CameraBindingInfo()) }
 
                 var isProcessing by remember { mutableStateOf(false) }
@@ -110,11 +111,10 @@ class MainActivity : ComponentActivity() {
                 var countdownRemaining by remember { mutableIntStateOf(0) }
                 var shutterFlashTick by remember { mutableIntStateOf(0) }
                 var errorMessage by remember { mutableStateOf<String?>(null) }
-                var lastShot by remember { mutableStateOf<GradedResult?>(null) }
+                var latestMedia by remember { mutableStateOf<LatestMedia?>(null) }
                 var lastThumbnail by remember { mutableStateOf<Bitmap?>(null) }
-                var showViewer by remember { mutableStateOf(false) }
 
-                val rollDegrees by rememberDeviceRollDegrees(enabled = showLevel && !showViewer)
+                val rollDegrees by rememberDeviceRollDegrees(enabled = showLevel)
 
                 DisposableEffect(Unit) {
                     onDispose {
@@ -122,9 +122,17 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(hasCameraPermission, previewViewRef, lensFacing, cameraMode, showViewer) {
+                LaunchedEffect(Unit) {
+                    val found = PhotoProcessor.queryLatestCameraMedia(context)
+                    if (found != null) {
+                        latestMedia = found
+                        lastThumbnail = PhotoProcessor.loadThumbnailForUri(context, found.uri, found.isVideo)
+                    }
+                }
+
+                LaunchedEffect(hasCameraPermission, previewViewRef, lensFacing, cameraMode) {
                     val previewView = previewViewRef ?: return@LaunchedEffect
-                    if (!hasCameraPermission || showViewer) {
+                    if (!hasCameraPermission) {
                         return@LaunchedEffect
                     }
                     try {
@@ -165,213 +173,207 @@ class MainActivity : ComponentActivity() {
                     return@AetherCamTheme
                 }
 
-                val viewerShot = lastShot
-                if (showViewer && viewerShot != null) {
-                    ReviewScreen(
-                        result = viewerShot,
-                        onBack = { showViewer = false },
-                        onDelete = {
-                            scope.launch {
-                                viewerShot.savedUri?.let { uri ->
-                                    PhotoProcessor.deleteFromGallery(context, uri)
-                                }
-                                viewerShot.rawFile?.delete()
-                                viewerShot.gradedFile?.delete()
-                                lastShot = null
-                                lastThumbnail = null
-                                showViewer = false
-                            }
-                        },
-                    )
-                } else {
-                    CameraScreen(
-                        bindingInfo = bindingInfo,
-                        mode = cameraMode,
-                        aspectRatio = aspectRatio,
-                        timerOption = timerOption,
-                        showGrid = showGrid,
-                        showLevel = showLevel,
-                        rollDegrees = rollDegrees,
-                        isDrawerOpen = isDrawerOpen,
-                        proSettings = proSettings,
-                        selectedPreset = selectedPreset,
-                        lutStrength = lutStrength,
-                        exposureIndex = exposureIndex,
-                        flashMode = flashMode,
-                        isProcessing = isProcessing,
-                        isRecording = isRecording,
-                        recordingSeconds = recordingSeconds,
-                        countdownRemaining = countdownRemaining,
-                        shutterFlashTick = shutterFlashTick,
-                        thumbnailBitmap = lastThumbnail,
-                        thumbnailIsVideo = lastShot?.isVideo == true,
-                        errorMessage = errorMessage,
-                        onPreviewViewReady = { previewViewRef = it },
-                        onSelectMode = { nextMode ->
-                            if (nextMode != cameraMode && !isRecording) {
-                                cameraMode = nextMode
-                                isDrawerOpen = false
-                                if (nextMode == CameraMode.VIDEO && !hasAudioPermission) {
-                                    audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            }
-                        },
-                        onSelectAspectRatio = { aspectRatio = it },
-                        onCycleTimer = {
-                            timerOption = when (timerOption) {
-                                TimerOption.OFF -> TimerOption.SEC_3
-                                TimerOption.SEC_3 -> TimerOption.SEC_10
-                                TimerOption.SEC_10 -> TimerOption.OFF
-                            }
-                        },
-                        onToggleGrid = { showGrid = !showGrid },
-                        onToggleLevel = { showLevel = !showLevel },
-                        onSetDrawerOpen = { isDrawerOpen = it },
-                        onProSettingsChange = { updated ->
-                            proSettings = updated
-                            cameraController.applyProSettings(updated, bindingInfo.proCaps)
-                        },
-                        onSelectPreset = { selectedPreset = it },
-                        onLutStrengthChange = { lutStrength = it },
-                        onExposureChange = { idx ->
-                            exposureIndex = idx
-                            cameraController.setExposureIndex(idx)
-                        },
-                        onToggleFlash = {
-                            flashMode = when (flashMode) {
-                                ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO
-                                ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON
-                                else -> ImageCapture.FLASH_MODE_OFF
-                            }
-                            cameraController.setFlashMode(flashMode)
-                        },
-                        onSwitchCamera = {
-                            lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-                                CameraSelector.LENS_FACING_FRONT
-                            } else {
-                                CameraSelector.LENS_FACING_BACK
-                            }
-                        },
-                        onTapFocus = { previewView, x, y ->
-                            cameraController.focusAt(previewView, x, y)
-                        },
-                        onZoomChange = { ratio ->
-                            cameraController.setZoomRatio(ratio)
-                        },
-                        onShutterClick = {
-                            if (cameraMode == CameraMode.VIDEO) {
-                                if (isRecording) {
-                                    cameraController.stopRecording()
-                                } else {
-                                    isDrawerOpen = false
-                                    recordingSeconds = 0L
-                                    isRecording = true
-                                    errorMessage = null
-                                    cameraController.startRecording(
-                                        withAudio = hasAudioPermission,
-                                        onDurationSec = { secs -> recordingSeconds = secs },
-                                        onFinalized = { uri, err ->
-                                            isRecording = false
-                                            if (err != null || uri == null) {
-                                                errorMessage = err ?: "Video failed"
-                                                Log.e(TAG, "Video error: $err")
-                                            } else {
-                                                val prev = lastShot
-                                                scope.launch {
-                                                    val frame = PhotoProcessor.extractVideoFrame(context, uri)
-                                                    prev?.rawFile?.delete()
-                                                    prev?.gradedFile?.delete()
-                                                    lastShot = GradedResult(
-                                                        rawFile = null,
-                                                        gradedFile = null,
-                                                        preset = ColorPresetOption.ORIGINAL,
-                                                        strength = 0f,
-                                                        rustMs = 0L,
-                                                        width = 1920,
-                                                        height = 1080,
-                                                        rotationDegrees = 0,
-                                                        savedUri = uri,
-                                                        isVideo = true,
-                                                    )
-                                                    lastThumbnail = frame
-                                                    Log.i(TAG, "Video saved: $uri")
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
-                                return@CameraScreen
-                            }
-
-                            if (isProcessing || countdownRemaining > 0) return@CameraScreen
+                CameraScreen(
+                    bindingInfo = bindingInfo,
+                    mode = cameraMode,
+                    aspectRatio = aspectRatio,
+                    timerOption = timerOption,
+                    showGrid = showGrid,
+                    showLevel = showLevel,
+                    rollDegrees = rollDegrees,
+                    isDrawerOpen = isDrawerOpen,
+                    proSettings = proSettings,
+                    selectedPreset = selectedPreset,
+                    lutStrength = lutStrength,
+                    exposureIndex = exposureIndex,
+                    flashMode = flashMode,
+                    isProcessing = isProcessing,
+                    isRecording = isRecording,
+                    recordingSeconds = recordingSeconds,
+                    countdownRemaining = countdownRemaining,
+                    shutterFlashTick = shutterFlashTick,
+                    thumbnailBitmap = lastThumbnail,
+                    thumbnailIsVideo = latestMedia?.isVideo == true,
+                    errorMessage = errorMessage,
+                    onPreviewViewReady = { previewViewRef = it },
+                    onSelectMode = { nextMode ->
+                        if (nextMode != cameraMode && !isRecording) {
+                            cameraMode = nextMode
                             isDrawerOpen = false
-                            val previousShot = lastShot
-                            val captureMode = cameraMode
-                            val captureRatio = aspectRatio
-                            val capturePreset = if (captureMode == CameraMode.PRO) selectedPreset else ColorPresetOption.NATURAL
-                            val captureStrength = if (captureMode == CameraMode.PRO) lutStrength else 1.0f
-
-                            scope.launch {
-                                if (timerOption.seconds > 0) {
-                                    for (sec in timerOption.seconds downTo 1) {
-                                        countdownRemaining = sec
-                                        delay(1000)
-                                    }
-                                    countdownRemaining = 0
-                                }
-
-                                shutterFlashTick += 1
-                                isProcessing = true
+                            if (nextMode == CameraMode.VIDEO && !hasAudioPermission) {
+                                audioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    },
+                    onSelectAspectRatio = { aspectRatio = it },
+                    onCycleTimer = {
+                        timerOption = when (timerOption) {
+                            TimerOption.OFF -> TimerOption.SEC_3
+                            TimerOption.SEC_3 -> TimerOption.SEC_10
+                            TimerOption.SEC_10 -> TimerOption.OFF
+                        }
+                    },
+                    onToggleGrid = { showGrid = !showGrid },
+                    onToggleLevel = { showLevel = !showLevel },
+                    onSetDrawerOpen = { isDrawerOpen = it },
+                    onProSettingsChange = { updated ->
+                        proSettings = updated
+                        cameraController.applyProSettings(updated, bindingInfo.proCaps)
+                    },
+                    onSelectPreset = { selectedPreset = it },
+                    onLutStrengthChange = { lutStrength = it },
+                    onExposureChange = { idx ->
+                        exposureIndex = idx
+                        cameraController.setExposureIndex(idx)
+                    },
+                    onToggleFlash = {
+                        flashMode = when (flashMode) {
+                            ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO
+                            ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON
+                            else -> ImageCapture.FLASH_MODE_OFF
+                        }
+                        cameraController.setFlashMode(flashMode)
+                    },
+                    onSwitchCamera = {
+                        lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                            CameraSelector.LENS_FACING_FRONT
+                        } else {
+                            CameraSelector.LENS_FACING_BACK
+                        }
+                    },
+                    onTapFocus = { previewView, x, y ->
+                        cameraController.focusAt(previewView, x, y)
+                    },
+                    onZoomChange = { ratio ->
+                        cameraController.setZoomRatio(ratio)
+                    },
+                    onShutterClick = {
+                        if (cameraMode == CameraMode.VIDEO) {
+                            if (isRecording) {
+                                cameraController.stopRecording()
+                            } else {
+                                isDrawerOpen = false
+                                recordingSeconds = 0L
+                                isRecording = true
                                 errorMessage = null
-                                val rawFile = File(cacheDir, "raw_${System.currentTimeMillis()}.jpg")
-                                try {
-                                    cameraController.captureToFile(rawFile)
-                                    val rotation = PhotoProcessor.readRotationDegrees(rawFile)
-                                    val graded = PhotoProcessor.gradeCapture(
-                                        cacheDir = cacheDir,
-                                        rawFile = rawFile,
-                                        preset = capturePreset,
-                                        strength = captureStrength,
-                                        rotationDegrees = rotation,
-                                        aspectRatioId = captureRatio.id,
-                                        applyPortraitBokeh = captureMode == CameraMode.PORTRAIT,
-                                    )
-                                    val savedUri = PhotoProcessor.saveToGallery(
+                                cameraController.startRecording(
+                                    withAudio = hasAudioPermission,
+                                    onDurationSec = { secs -> recordingSeconds = secs },
+                                    onFinalized = { uri, err ->
+                                        isRecording = false
+                                        if (err != null || uri == null) {
+                                            errorMessage = err ?: "Video failed"
+                                            Log.e(TAG, "Video error: $err")
+                                        } else {
+                                            scope.launch {
+                                                val media = LatestMedia(uri = uri, isVideo = true)
+                                                latestMedia = media
+                                                lastThumbnail = PhotoProcessor.loadThumbnailForUri(context, uri, isVideo = true)
+                                                Log.i(TAG, "Video saved: $uri")
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            return@CameraScreen
+                        }
+
+                        if (isProcessing || countdownRemaining > 0) return@CameraScreen
+                        isDrawerOpen = false
+                        val captureMode = cameraMode
+                        val captureRatio = aspectRatio
+                        val capturePreset = if (captureMode == CameraMode.PRO) selectedPreset else ColorPresetOption.NATURAL
+                        val captureStrength = if (captureMode == CameraMode.PRO) lutStrength else 0.85f
+
+                        scope.launch {
+                            if (timerOption.seconds > 0) {
+                                for (sec in timerOption.seconds downTo 1) {
+                                    countdownRemaining = sec
+                                    delay(1000)
+                                }
+                                countdownRemaining = 0
+                            }
+
+                            shutterFlashTick += 1
+                            isProcessing = true
+                            errorMessage = null
+                            val rawFile = File(cacheDir, "raw_${System.currentTimeMillis()}.jpg")
+                            var gradedFile: File? = null
+                            try {
+                                cameraController.captureToFile(rawFile)
+                                val rotation = PhotoProcessor.readRotationDegrees(rawFile)
+                                val graded = PhotoProcessor.gradeCapture(
+                                    cacheDir = cacheDir,
+                                    rawFile = rawFile,
+                                    preset = capturePreset,
+                                    strength = captureStrength,
+                                    rotationDegrees = rotation,
+                                    aspectRatioId = captureRatio.id,
+                                    applyPortraitBokeh = captureMode == CameraMode.PORTRAIT,
+                                )
+                                gradedFile = graded.gradedFile
+                                val savedUri = gradedFile?.let {
+                                    PhotoProcessor.saveToGallery(
                                         context = context,
-                                        sourceFile = graded.gradedFile!!,
+                                        sourceFile = it,
                                         preset = capturePreset,
                                     )
-                                    val thumb = withContext(Dispatchers.IO) {
+                                }
+                                val thumb = gradedFile?.let {
+                                    withContext(Dispatchers.IO) {
                                         PhotoProcessor.decodeSampledBitmap(
-                                            file = graded.gradedFile,
+                                            file = it,
                                             maxDimension = 256,
                                             applyExifRotation = false,
                                         )
                                     }
-                                    previousShot?.rawFile?.delete()
-                                    previousShot?.gradedFile?.delete()
-                                    lastShot = graded.copy(savedUri = savedUri)
-                                    lastThumbnail = thumb
-                                    Log.i(
-                                        TAG,
-                                        "Captured: mode=${captureMode.label}, ratio=${captureRatio.shortLabel}, preset=${capturePreset.label}, rust=${graded.rustMs}ms, size=${graded.width}x${graded.height}, uri=$savedUri",
-                                    )
-                                } catch (t: Throwable) {
-                                    rawFile.delete()
-                                    errorMessage = "Capture failed: ${t.message ?: t::class.java.simpleName}"
-                                    Log.e(TAG, "Capture pipeline failed", t)
-                                } finally {
-                                    isProcessing = false
                                 }
+                                if (savedUri != null) {
+                                    latestMedia = LatestMedia(uri = savedUri, isVideo = false)
+                                }
+                                if (thumb != null) {
+                                    lastThumbnail = thumb
+                                }
+                                Log.i(
+                                    TAG,
+                                    "Captured: mode=${captureMode.label}, ratio=${captureRatio.shortLabel}, preset=${capturePreset.label}, str=$captureStrength, rust=${graded.rustMs}ms, size=${graded.width}x${graded.height}, uri=$savedUri",
+                                )
+                            } catch (t: Throwable) {
+                                errorMessage = "Capture failed: ${t.message ?: t::class.java.simpleName}"
+                                Log.e(TAG, "Capture pipeline failed", t)
+                            } finally {
+                                rawFile.delete()
+                                gradedFile?.delete()
+                                isProcessing = false
                             }
-                        },
-                        onThumbnailClick = {
-                            if (lastShot != null) {
-                                showViewer = true
+                        }
+                    },
+                    onThumbnailClick = {
+                        val media = latestMedia
+                        val opened = try {
+                            if (media != null) {
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(media.uri, if (media.isVideo) "video/*" else "image/*")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                startActivity(intent)
+                                true
+                            } else {
+                                false
                             }
-                        },
-                    )
-                }
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        if (!opened) {
+                            try {
+                                val fallback = Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+                                startActivity(fallback)
+                            } catch (_: Throwable) {
+                                errorMessage = "Gallery unavailable"
+                            }
+                        }
+                    },
+                )
             }
         }
     }

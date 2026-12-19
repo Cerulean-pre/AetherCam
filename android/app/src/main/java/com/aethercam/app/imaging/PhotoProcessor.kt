@@ -1,5 +1,6 @@
 package com.aethercam.app.imaging
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Size
 import androidx.exifinterface.media.ExifInterface
 import com.aethercam.app.ColorPresetOption
 import com.aethercam.app.NativeColorEngine
@@ -19,6 +21,12 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+data class LatestMedia(
+    val uri: Uri,
+    val isVideo: Boolean,
+    val dateAddedSec: Long = 0L,
+)
 
 data class GradedResult(
     val rawFile: File?,
@@ -243,6 +251,100 @@ object PhotoProcessor {
             context.contentResolver.delete(uri, null, null) > 0
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    suspend fun queryLatestCameraMedia(context: Context): LatestMedia? = withContext(Dispatchers.IO) {
+        val imageLatest = queryLatestInCollection(
+            context = context,
+            collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            isVideo = false,
+            filterAetherCam = true,
+        ) ?: queryLatestInCollection(
+            context = context,
+            collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            isVideo = false,
+            filterAetherCam = false,
+        )
+
+        val videoLatest = queryLatestInCollection(
+            context = context,
+            collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            isVideo = true,
+            filterAetherCam = true,
+        ) ?: queryLatestInCollection(
+            context = context,
+            collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            isVideo = true,
+            filterAetherCam = false,
+        )
+
+        when {
+            imageLatest == null -> videoLatest
+            videoLatest == null -> imageLatest
+            videoLatest.dateAddedSec > imageLatest.dateAddedSec -> videoLatest
+            else -> imageLatest
+        }
+    }
+
+    private fun queryLatestInCollection(
+        context: Context,
+        collection: Uri,
+        isVideo: Boolean,
+        filterAetherCam: Boolean,
+    ): LatestMedia? {
+        return try {
+            val projection = arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DATE_ADDED,
+            )
+            val selection = if (filterAetherCam && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+            } else {
+                null
+            }
+            val selectionArgs = if (selection != null) arrayOf("%AetherCam%") else null
+            val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+
+            context.contentResolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
+                    val added = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED))
+                    LatestMedia(
+                        uri = ContentUris.withAppendedId(collection, id),
+                        isVideo = isVideo,
+                        dateAddedSec = added,
+                    )
+                } else {
+                    null
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    suspend fun loadThumbnailForUri(
+        context: Context,
+        uri: Uri,
+        isVideo: Boolean,
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                return@withContext context.contentResolver.loadThumbnail(uri, Size(256, 256), null)
+            } catch (_: Throwable) {
+            }
+        }
+        if (isVideo) {
+            extractVideoFrame(context, uri)
+        } else {
+            try {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 }

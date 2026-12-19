@@ -13,7 +13,6 @@ import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
-import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
@@ -57,8 +56,8 @@ enum class CameraMode(val label: String) {
 
 enum class AspectRatioOption(val id: Int, val label: String, val shortLabel: String) {
     RATIO_4_3(0, "4:3", "4:3"),
-    SQUARE(1, "Square", "1:1"),
-    RATIO_16_9(2, "16:9", "16:9"),
+    SQUARE(1, "1:1", "1:1"),
+    RATIO_9_16(2, "9:16", "9:16"),
     FULL(3, "Full", "Full"),
 }
 
@@ -112,6 +111,7 @@ class CameraController(private val context: Context) {
     private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
     private var activeRecording: Recording? = null
+    private var hasAppliedProOptions = false
 
     @OptIn(ExperimentalCamera2Interop::class)
     suspend fun bindCamera(
@@ -158,33 +158,14 @@ class CameraController(private val context: Context) {
             provider.bindToLifecycle(lifecycleOwner, selector, preview, vCapture)
         } else {
             val targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
-            val captureBuilder = ImageCapture.Builder()
+            val iCapture = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                 .setResolutionSelector(highRes4x3)
-                .setJpegQuality(97)
+                .setJpegQuality(96)
                 .setFlashMode(flashMode)
                 .setTargetRotation(targetRotation)
+                .build()
 
-            Camera2Interop.Extender(captureBuilder).apply {
-                setCaptureRequestOption(
-                    CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
-                    CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON,
-                )
-                setCaptureRequestOption(
-                    CaptureRequest.NOISE_REDUCTION_MODE,
-                    CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY,
-                )
-                setCaptureRequestOption(
-                    CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE,
-                    CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY,
-                )
-                setCaptureRequestOption(
-                    CaptureRequest.EDGE_MODE,
-                    CaptureRequest.EDGE_MODE_FAST,
-                )
-            }
-
-            val iCapture = captureBuilder.build()
             videoCapture = null
             imageCapture = iCapture
             provider.bindToLifecycle(lifecycleOwner, selector, preview, iCapture)
@@ -262,16 +243,19 @@ class CameraController(private val context: Context) {
             }
 
             c2.setCaptureRequestOptions(builder.build())
+            hasAppliedProOptions = true
         } catch (_: Throwable) {
         }
     }
 
     @OptIn(ExperimentalCamera2Interop::class)
     fun resetAutoControls() {
+        if (!hasAppliedProOptions) return
         val cam = camera ?: return
         try {
             val c2 = Camera2CameraControl.from(cam.cameraControl)
             c2.clearCaptureRequestOptions()
+            hasAppliedProOptions = false
         } catch (_: Throwable) {
         }
     }
