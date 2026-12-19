@@ -12,10 +12,12 @@ import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.concurrent.futures.await
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -51,28 +53,37 @@ class CameraController(private val context: Context) {
         requestedExtension: IspExtensionOption,
         flashMode: Int,
     ): CameraBindingInfo {
-        val provider = cameraProvider ?: ProcessCameraProvider.getInstance(context).await().also {
-            cameraProvider = it
+        val appContext = context.applicationContext
+        val mainExecutor = ContextCompat.getMainExecutor(appContext)
+        val provider = cameraProvider ?: ProcessCameraProvider.getInstance(appContext)
+            .awaitWithoutCancelling(mainExecutor)
+            .also { cameraProvider = it }
+        val extensionsManager = try {
+            ExtensionsManager.getInstanceAsync(appContext, provider)
+                .awaitWithoutCancelling(mainExecutor)
+        } catch (_: Throwable) {
+            null
         }
-        val extensionsManager = ExtensionsManager.getInstanceAsync(context, provider).await()
         val baseSelector = CameraSelector.Builder()
             .requireLensFacing(lensFacing)
             .build()
 
         val availableExtensions = buildList {
             add(IspExtensionOption.STANDARD)
-            for (option in listOf(
-                IspExtensionOption.AUTO,
-                IspExtensionOption.HDR,
-                IspExtensionOption.NIGHT,
-            )) {
-                val supported = try {
-                    extensionsManager.isExtensionAvailable(baseSelector, option.mode)
-                } catch (_: Throwable) {
-                    false
-                }
-                if (supported) {
-                    add(option)
+            if (extensionsManager != null) {
+                for (option in listOf(
+                    IspExtensionOption.AUTO,
+                    IspExtensionOption.HDR,
+                    IspExtensionOption.NIGHT,
+                )) {
+                    val supported = try {
+                        extensionsManager.isExtensionAvailable(baseSelector, option.mode)
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    if (supported) {
+                        add(option)
+                    }
                 }
             }
         }
@@ -86,7 +97,7 @@ class CameraController(private val context: Context) {
             IspExtensionOption.STANDARD
         }
 
-        val selector = if (activeExtension != IspExtensionOption.STANDARD) {
+        val selector = if (extensionsManager != null && activeExtension != IspExtensionOption.STANDARD) {
             try {
                 extensionsManager.getExtensionEnabledCameraSelector(baseSelector, activeExtension.mode)
             } catch (_: Throwable) {
@@ -197,5 +208,30 @@ class CameraController(private val context: Context) {
         cameraProvider?.unbindAll()
         camera = null
         imageCapture = null
+    }
+
+    private suspend fun <T> ListenableFuture<T>.awaitWithoutCancelling(executor: Executor): T {
+        if (isDone) {
+            return try {
+                get()
+            } catch (e: ExecutionException) {
+                throw e.cause ?: e
+            }
+        }
+        return suspendCancellableCoroutine { cont ->
+            addListener(
+                {
+                    if (!cont.isActive) return@addListener
+                    try {
+                        cont.resume(get())
+                    } catch (e: ExecutionException) {
+                        cont.resumeWithException(e.cause ?: e)
+                    } catch (t: Throwable) {
+                        cont.resumeWithException(t)
+                    }
+                },
+                executor,
+            )
+        }
     }
 }

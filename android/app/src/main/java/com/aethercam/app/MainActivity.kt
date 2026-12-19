@@ -32,6 +32,7 @@ import com.aethercam.app.ui.CameraScreen
 import com.aethercam.app.ui.PermissionRequestScreen
 import com.aethercam.app.ui.ReviewScreen
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -118,6 +119,8 @@ class MainActivity : ComponentActivity() {
                             TAG,
                             "Camera bound: ext=${info.activeExtension.label}, supported=${info.availableExtensions.joinToString { it.label }}",
                         )
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (t: Throwable) {
                         errorMessage = "Gagal buka kamera: ${t.message ?: t::class.java.simpleName}"
                         Log.e(TAG, "Camera bind failed", t)

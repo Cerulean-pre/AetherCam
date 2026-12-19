@@ -33,3 +33,12 @@ Known Minor Warnings (non-blocking):
 - AGP 9.5.2 logs deprecation notices for android.builtInKotlin=false and android.newDsl=false
 
 Status: Phases 1-5 complete and verified on physical Xiaomi POCO F5.
+
+Bugfix Verification (2026-12-19 21:17):
+- Issue: "Task was cancelled" when binding camera after permission grant.
+- Root cause: androidx.concurrent.futures.await() cancels CameraX singleton ListenableFuture (ProcessCameraProvider.getInstance) during Compose LeftCompositionCancellationException, permanently poisoning the singleton future for that process.
+- Fix: Replaced await() with non-cancelling ListenableFuture listener helper in CameraController.kt (with applicationContext and nullable ExtensionsManager fallback), and rethrew CancellationException cleanly in MainActivity.kt.
+- Rebuild: BUILD SUCCESSFUL in 8s
+- POCO F5 live logcat (437d07f8):
+  - I AetherCam: Engine initialized: aether-color-engine 0.1.0
+  - I AetherCam: Camera bound: ext=STD, supported=STD (zero errors, bound in ~0.6s)
