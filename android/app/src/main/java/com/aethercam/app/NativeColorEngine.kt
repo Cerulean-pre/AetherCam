@@ -27,6 +27,16 @@ object NativeColorEngine {
         rotationDegrees: Int,
     ): Long
 
+    @JvmStatic
+    external fun processImageWithAspect(
+        inputPath: String,
+        outputPath: String,
+        presetId: Int,
+        strength: Float,
+        rotationDegrees: Int,
+        aspectRatioId: Int,
+    ): Long
+
     fun safeEngineVersion(): String {
         if (loadError != null) {
             return "Load failed: $loadError"

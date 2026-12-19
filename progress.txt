@@ -54,3 +54,26 @@ v0.2 Upgrade (2026-12-19 21:27):
   - Gradle assembleDebug: BUILD SUCCESSFUL in 10s (zero Kotlin warnings)
   - APK: 19.54 MB, installed cleanly on POCO F5 (437d07f8)
   - Live logcat: Engine initialized: aether-color-engine 0.1.0; Camera bound: lens=1, ext=STD, supported=STD (zero crashes)
+
+v0.3 Upgrade (2026-12-19 21:59):
+- User requirements completed:
+  1. Pure black frame for 4:3 / 1:1 / 16:9, semi-transparent dark top/bottom chrome on Full & VIDEO modes.
+  2. Removed top-bar EV button; replaced with tap-to-focus yellow box + vertical drag brightness with sun icon next to focus box.
+  3. Aspect ratio selector (Square / 4:3 / 16:9 / Full) matching both viewfinder borders and Rust center-crop (processImageWithAspect).
+  4. Top bar chevron drawer (tap or swipe down) with Flash, expandable Ratio picker, Timer (Off/3s/10s), 3x3 Grid, and Gravity Horizon Level (SensorManager.TYPE_GRAVITY).
+  5. Simple two-curved-arrows flip camera icon (res/drawable/ic_flip_camera.xml).
+  6. 4 camera modes carousel: VIDEO (FHD MP4 + audio permission + live timer), PHOTO (16MP OIS + calibrated Rust LUT), PORTRAIT (auto 2x + offline ML Kit Selfie Segmentation bokeh), PRO (Camera2 manual ISO/Shutter/WB/MF + LUT preset & strength).
+- Verification:
+  - DXOMARK/DPReview research checked for iPhone 13/14 color science alignment.
+  - cargo test: 7/7 passed (0.05s) including crop_to_aspect_crops_square_and_16x9.
+  - libaether_color_engine.so: 1037.7 KB (9.91s release).
+  - Gradle assembleDebug: BUILD SUCCESSFUL in 40s (zero Kotlin warnings), APK 30.07 MB.
+  - ADB install on POCO F5 (437d07f8): Performing Streamed Install -> Success.
+  - Live logcat:
+    - I AetherCam: Engine initialized: aether-color-engine 0.1.0
+    - I AetherCam: Camera bound: mode=PHOTO, lens=1, manualSensor=true, iso=50-877, expNs=73344-1000000000, mf=10.0
+
+Next (v0.4 backlog):
+- [ ] PANO multi-frame stitching engine
+- [ ] Real-time OpenGL ES / Vulkan 3D LUT shader for VIDEO mode so video matches PHOTO color profile
+- [ ] Verify Video recording, Portrait bokeh speed, and Pro manual controls with real shots on POCO F5

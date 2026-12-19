@@ -3,16 +3,17 @@ package com.aethercam.app.ui
 import android.graphics.Bitmap
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.ViewConfiguration
 import androidx.camera.core.ImageCapture
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,25 +24,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cameraswitch
-import androidx.compose.material.icons.rounded.Exposure
 import androidx.compose.material.icons.rounded.FlashAuto
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,16 +58,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.aethercam.app.ColorPresetOption
+import com.aethercam.app.R
+import com.aethercam.app.camera.AspectRatioOption
 import com.aethercam.app.camera.CameraBindingInfo
+import com.aethercam.app.camera.CameraMode
+import com.aethercam.app.camera.ProSettings
+import com.aethercam.app.camera.TimerOption
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -75,7 +82,7 @@ import kotlinx.coroutines.delay
 fun PermissionRequestScreen(onGrantClick: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = AetherBackground,
+        color = CamBlack,
     ) {
         Column(
             modifier = Modifier
@@ -88,14 +95,14 @@ fun PermissionRequestScreen(onGrantClick: () -> Unit) {
                 text = "AetherCam",
                 fontSize = 26.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = AetherInk,
+                color = Color.White,
             )
             Spacer(modifier = Modifier.height(24.dp))
             Button(
                 onClick = onGrantClick,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = AetherInk,
-                    contentColor = Color.White,
+                    containerColor = CamAccentYellow,
+                    contentColor = CamBlack,
                 ),
                 shape = RoundedCornerShape(24.dp),
             ) {
@@ -103,7 +110,7 @@ fun PermissionRequestScreen(onGrantClick: () -> Unit) {
                     text = "Allow Camera",
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
@@ -113,13 +120,36 @@ fun PermissionRequestScreen(onGrantClick: () -> Unit) {
 @Composable
 fun CameraScreen(
     bindingInfo: CameraBindingInfo,
+    mode: CameraMode,
+    aspectRatio: AspectRatioOption,
+    timerOption: TimerOption,
+    showGrid: Boolean,
+    showLevel: Boolean,
+    rollDegrees: Float,
+    isDrawerOpen: Boolean,
+    proSettings: ProSettings,
+    selectedPreset: ColorPresetOption,
+    lutStrength: Float,
     exposureIndex: Int,
     flashMode: Int,
     isProcessing: Boolean,
+    isRecording: Boolean,
+    recordingSeconds: Long,
+    countdownRemaining: Int,
     shutterFlashTick: Int,
     thumbnailBitmap: Bitmap?,
+    thumbnailIsVideo: Boolean,
     errorMessage: String?,
     onPreviewViewReady: (PreviewView) -> Unit,
+    onSelectMode: (CameraMode) -> Unit,
+    onSelectAspectRatio: (AspectRatioOption) -> Unit,
+    onCycleTimer: () -> Unit,
+    onToggleGrid: () -> Unit,
+    onToggleLevel: () -> Unit,
+    onSetDrawerOpen: (Boolean) -> Unit,
+    onProSettingsChange: (ProSettings) -> Unit,
+    onSelectPreset: (ColorPresetOption) -> Unit,
+    onLutStrengthChange: (Float) -> Unit,
     onExposureChange: (Int) -> Unit,
     onToggleFlash: () -> Unit,
     onSwitchCamera: () -> Unit,
@@ -128,106 +158,50 @@ fun CameraScreen(
     onShutterClick: () -> Unit,
     onThumbnailClick: () -> Unit,
 ) {
-    var focusRingOffset by remember { mutableStateOf<Offset?>(null) }
-    var currentZoom by remember(bindingInfo.minZoomRatio) { mutableFloatStateOf(1f) }
-    var showExposureSlider by remember { mutableStateOf(false) }
+    var focusPoint by remember { mutableStateOf<Offset?>(null) }
+    var isDraggingEv by remember { mutableStateOf(false) }
+    var focusPing by remember { mutableStateOf(0) }
+    var currentZoom by remember(mode, bindingInfo.minZoomRatio) {
+        mutableFloatStateOf(if (mode == CameraMode.PORTRAIT && bindingInfo.maxZoomRatio >= 2f) 2f else 1f)
+    }
     var showShutterFlash by remember { mutableStateOf(false) }
-    val latestBindingInfo by rememberUpdatedState(bindingInfo)
-    val density = LocalDensity.current
 
-    LaunchedEffect(focusRingOffset) {
-        if (focusRingOffset != null) {
-            delay(1000)
-            focusRingOffset = null
+    val latestBindingInfo by rememberUpdatedState(bindingInfo)
+    val latestExposureIndex by rememberUpdatedState(exposureIndex)
+
+    val isFullEdge = aspectRatio == AspectRatioOption.FULL || mode == CameraMode.VIDEO
+    val chromeColor = if (isFullEdge) CamOverlayDark else CamBlack
+
+    LaunchedEffect(focusPing, isDraggingEv) {
+        if (focusPoint != null && !isDraggingEv) {
+            delay(2200)
+            focusPoint = null
         }
     }
 
     LaunchedEffect(shutterFlashTick) {
         if (shutterFlashTick > 0) {
             showShutterFlash = true
-            delay(120)
+            delay(110)
             showShutterFlash = false
         }
     }
 
-    val evValue = exposureIndex * bindingInfo.exposureStepEv
-    val hasExposureSupport = bindingInfo.maxExposureIndex > bindingInfo.minExposureIndex
+    val evRange = (bindingInfo.maxExposureIndex - bindingInfo.minExposureIndex).coerceAtLeast(1)
+    val evFraction = ((exposureIndex - bindingInfo.minExposureIndex).toFloat() / evRange.toFloat())
+        .coerceIn(0f, 1f)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AetherBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            IconButton(
-                onClick = onToggleFlash,
-                modifier = Modifier.size(44.dp),
-            ) {
-                val icon = when (flashMode) {
-                    ImageCapture.FLASH_MODE_AUTO -> Icons.Rounded.FlashAuto
-                    ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn
-                    else -> Icons.Rounded.FlashOff
-                }
-                Icon(
-                    imageVector = icon,
-                    contentDescription = "Flash",
-                    tint = if (flashMode == ImageCapture.FLASH_MODE_OFF) AetherMutedInk else AetherAccent,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-
-            if (hasExposureSupport) {
-                Surface(
-                    color = if (showExposureSlider || exposureIndex != 0) AetherSurface else Color.Transparent,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.clickable { showExposureSlider = !showExposureSlider },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Exposure,
-                            contentDescription = "Exposure",
-                            tint = if (exposureIndex != 0 || showExposureSlider) AetherAccent else AetherMutedInk,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        if (exposureIndex != 0) {
-                            Text(
-                                text = String.format(Locale.US, "%+.1f", evValue),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AetherAccent,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.weight(1f))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp)
-                .aspectRatio(3f / 4f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF1A1D21)),
-        ) {
+    val previewContent: @Composable (Modifier) -> Unit = { mod ->
+        Box(modifier = mod.background(CamBlack)) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
+                    val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
+                    var downX = 0f
+                    var downY = 0f
+                    var startEv = 0
+                    var dragging = false
+
                     val previewView = PreviewView(ctx).apply {
                         implementationMode = PreviewView.ImplementationMode.PERFORMANCE
                         scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -247,10 +221,51 @@ fun CameraScreen(
                     )
                     previewView.setOnTouchListener { v, event ->
                         scaleDetector.onTouchEvent(event)
-                        if (event.action == MotionEvent.ACTION_UP && !scaleDetector.isInProgress) {
-                            focusRingOffset = Offset(event.x, event.y)
-                            onTapFocus(previewView, event.x, event.y)
-                            v.performClick()
+                        val info = latestBindingInfo
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                downX = event.x
+                                downY = event.y
+                                startEv = latestExposureIndex
+                                dragging = false
+                            }
+
+                            MotionEvent.ACTION_MOVE -> {
+                                if (!scaleDetector.isInProgress && info.maxExposureIndex > info.minExposureIndex) {
+                                    val dy = downY - event.y
+                                    val dx = abs(event.x - downX)
+                                    if (!dragging && abs(dy) > touchSlop && abs(dy) > dx) {
+                                        dragging = true
+                                        isDraggingEv = true
+                                        if (focusPoint == null) {
+                                            focusPoint = Offset(downX, downY)
+                                        }
+                                    }
+                                    if (dragging) {
+                                        val span = (previewView.height * 0.42f).coerceAtLeast(180f)
+                                        val range = info.maxExposureIndex - info.minExposureIndex
+                                        val deltaIdx = (dy / span * range).roundToInt()
+                                        val nextEv = (startEv + deltaIdx)
+                                            .coerceIn(info.minExposureIndex, info.maxExposureIndex)
+                                        if (nextEv != latestExposureIndex) {
+                                            onExposureChange(nextEv)
+                                        }
+                                    }
+                                }
+                            }
+
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                if (dragging) {
+                                    isDraggingEv = false
+                                    focusPing += 1
+                                } else if (event.actionMasked == MotionEvent.ACTION_UP && !scaleDetector.isInProgress) {
+                                    focusPoint = Offset(event.x, event.y)
+                                    focusPing += 1
+                                    onTapFocus(previewView, event.x, event.y)
+                                    v.performClick()
+                                }
+                                dragging = false
+                            }
                         }
                         true
                     }
@@ -259,94 +274,40 @@ fun CameraScreen(
                 },
             )
 
-            androidx.compose.animation.AnimatedVisibility(
-                visible = focusRingOffset != null,
-                enter = fadeIn(),
-                exit = fadeOut(),
-            ) {
-                val offset = focusRingOffset ?: Offset.Zero
-                val ringPx = with(density) { 64.dp.toPx() }
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (offset.x - ringPx / 2f).roundToInt(),
-                                (offset.y - ringPx / 2f).roundToInt(),
-                            )
-                        }
-                        .size(64.dp)
-                        .border(1.5.dp, Color(0xFFFFD166), RoundedCornerShape(8.dp)),
+            if (showGrid) {
+                GridOverlay()
+            }
+
+            if (showLevel) {
+                HorizonLevelOverlay(rollDegrees = rollDegrees)
+            }
+
+            val fp = focusPoint
+            if (fp != null) {
+                FocusExposureIndicator(
+                    offset = fp,
+                    evFraction = evFraction,
+                    showSlider = isDraggingEv || exposureIndex != 0,
                 )
             }
 
-            androidx.compose.animation.AnimatedVisibility(
-                visible = showExposureSlider && hasExposureSupport,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 12.dp, start = 24.dp, end = 24.dp),
-            ) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(20.dp),
+            if (countdownRemaining > 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Slider(
-                        value = exposureIndex.toFloat(),
-                        onValueChange = { onExposureChange(it.roundToInt()) },
-                        valueRange = bindingInfo.minExposureIndex.toFloat()..bindingInfo.maxExposureIndex.toFloat(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 2.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color(0xFFFFD166),
-                            inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-                        ),
+                    Text(
+                        text = countdownRemaining.toString(),
+                        fontSize = 84.sp,
+                        fontWeight = FontWeight.Light,
+                        color = Color.White,
                     )
                 }
             }
 
-            if (bindingInfo.maxZoomRatio >= 2f) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 14.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color.Black.copy(alpha = 0.36f))
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    listOf(1f, 2f).forEach { target ->
-                        val active = kotlin.math.abs(currentZoom - target) < 0.35f
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(if (active) Color.White.copy(alpha = 0.22f) else Color.Transparent)
-                                .clickable {
-                                    currentZoom = target
-                                    onZoomChange(target)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (active) {
-                                    if (target == 1f) "1×" else "2×"
-                                } else {
-                                    target.toInt().toString()
-                                },
-                                fontSize = if (active) 11.sp else 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (active) Color(0xFFFFD166) else Color.White,
-                            )
-                        }
-                    }
-                }
-            }
-
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 visible = showShutterFlash,
                 enter = fadeIn(),
                 exit = fadeOut(),
@@ -354,105 +315,375 @@ fun CameraScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.White.copy(alpha = 0.55f)),
+                        .background(Color.White.copy(alpha = 0.5f)),
+                )
+            }
+
+            if (!isFullEdge && bindingInfo.maxZoomRatio >= 2f) {
+                ZoomPills(
+                    currentZoom = currentZoom,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp),
+                    onSelectZoom = { target ->
+                        currentZoom = target
+                        onZoomChange(target)
+                    },
+                )
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CamBlack),
+    ) {
+        if (isFullEdge) {
+            previewContent(Modifier.fillMaxSize())
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(top = 48.dp, bottom = 186.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val frameRatio = when (aspectRatio) {
+                    AspectRatioOption.SQUARE -> 1f
+                    AspectRatioOption.RATIO_16_9 -> 9f / 16f
+                    else -> 3f / 4f
+                }
+                previewContent(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(frameRatio),
                 )
             }
         }
 
-        if (!errorMessage.isNullOrEmpty()) {
-            Text(
-                text = errorMessage,
-                fontSize = 11.sp,
-                color = Color(0xFFB43F2F),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-        } else {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-
-        Text(
-            text = "PHOTO",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 2.sp,
-            color = AetherAccent,
-        )
-
-        Spacer(modifier = Modifier.height(22.dp))
-
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 36.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(AetherSurface)
-                    .border(BorderStroke(1.dp, AetherOutline), RoundedCornerShape(14.dp))
-                    .clickable(enabled = thumbnailBitmap != null || !isProcessing) {
-                        if (thumbnailBitmap != null) {
-                            onThumbnailClick()
+                .align(Alignment.TopCenter)
+                .background(chromeColor)
+                .statusBarsPadding()
+                .pointerInput(isDrawerOpen) {
+                    detectVerticalDragGestures { _, dragAmount ->
+                        if (dragAmount > 14f && !isDrawerOpen) {
+                            onSetDrawerOpen(true)
+                        } else if (dragAmount < -14f && isDrawerOpen) {
+                            onSetDrawerOpen(false)
                         }
-                    },
-                contentAlignment = Alignment.Center,
+                    }
+                },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                if (thumbnailBitmap != null) {
-                    Image(
-                        bitmap = thumbnailBitmap.asImageBitmap(),
-                        contentDescription = "Last photo",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
-                if (isProcessing) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.35f)),
-                        contentAlignment = Alignment.Center,
+                Box(modifier = Modifier.width(64.dp), contentAlignment = Alignment.CenterStart) {
+                    IconButton(
+                        onClick = onToggleFlash,
+                        modifier = Modifier.size(38.dp),
                     ) {
-                        CircularProgressIndicator(
+                        val icon = when (flashMode) {
+                            ImageCapture.FLASH_MODE_AUTO -> Icons.Rounded.FlashAuto
+                            ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn
+                            else -> Icons.Rounded.FlashOff
+                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = "Flash",
+                            tint = if (flashMode == ImageCapture.FLASH_MODE_OFF) Color.White.copy(alpha = 0.72f) else CamAccentYellow,
                             modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White,
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onSetDrawerOpen(!isDrawerOpen) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isRecording) {
+                        Surface(
+                            color = CamRecordRed,
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text(
+                                text = formatDuration(recordingSeconds),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = if (isDrawerOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Options",
+                            tint = Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+
+                Box(modifier = Modifier.width(64.dp), contentAlignment = Alignment.CenterEnd) {
+                    if (!isRecording && mode != CameraMode.VIDEO && timerOption != TimerOption.OFF) {
+                        Text(
+                            text = timerOption.label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CamAccentYellow,
                         )
                     }
                 }
             }
+        }
 
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .background(chromeColor)
+                .navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (isFullEdge && bindingInfo.maxZoomRatio >= 2f && !isDrawerOpen && mode != CameraMode.PRO) {
+                ZoomPills(
+                    currentZoom = currentZoom,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    onSelectZoom = { target ->
+                        currentZoom = target
+                        onZoomChange(target)
+                    },
+                )
+            }
+
+            if (!errorMessage.isNullOrEmpty()) {
+                Text(
+                    text = errorMessage,
+                    fontSize = 11.sp,
+                    color = CamRecordRed,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+
+            if (isDrawerOpen) {
+                DrawerOptionsTray(
+                    flashMode = flashMode,
+                    aspectRatio = aspectRatio,
+                    timerOption = timerOption,
+                    showGrid = showGrid,
+                    showLevel = showLevel,
+                    isVideoMode = mode == CameraMode.VIDEO,
+                    onCycleFlash = onToggleFlash,
+                    onSelectAspectRatio = onSelectAspectRatio,
+                    onCycleTimer = onCycleTimer,
+                    onToggleGrid = onToggleGrid,
+                    onToggleLevel = onToggleLevel,
+                )
+            } else if (mode == CameraMode.PRO) {
+                ProControlsTray(
+                    proSettings = proSettings,
+                    proCaps = bindingInfo.proCaps,
+                    selectedPreset = selectedPreset,
+                    lutStrength = lutStrength,
+                    onProSettingsChange = onProSettingsChange,
+                    onSelectPreset = onSelectPreset,
+                    onLutStrengthChange = onLutStrengthChange,
+                )
+            }
+
+            if (!isRecording) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CameraMode.entries.forEach { item ->
+                        val active = item == mode
+                        Text(
+                            text = item.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            letterSpacing = 1.2.sp,
+                            color = if (active) CamAccentYellow else Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onSelectMode(item) }
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.height(22.dp))
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp)
+                    .padding(bottom = 26.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(CamPillDark)
+                        .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                        .clickable(enabled = thumbnailBitmap != null && !isRecording) {
+                            onThumbnailClick()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (thumbnailBitmap != null) {
+                        Image(
+                            bitmap = thumbnailBitmap.asImageBitmap(),
+                            contentDescription = "Last capture",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                        if (thumbnailIsVideo) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Video",
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .background(Color.Black.copy(alpha = 0.4f), CircleShape),
+                            )
+                        }
+                    }
+                    if (isProcessing) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.4f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(74.dp)
+                        .clip(CircleShape)
+                        .border(3.5.dp, Color.White, CircleShape)
+                        .padding(6.dp)
+                        .clickable(enabled = !isProcessing && countdownRemaining == 0, onClick = onShutterClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        mode == CameraMode.VIDEO && isRecording -> {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(CamRecordRed),
+                            )
+                        }
+
+                        mode == CameraMode.VIDEO -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                                    .background(CamRecordRed),
+                            )
+                        }
+
+                        else -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                                    .background(if (isProcessing) Color.White.copy(alpha = 0.45f) else Color.White),
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(CamPillDark.copy(alpha = 0.85f))
+                        .clickable(enabled = !isRecording, onClick = onSwitchCamera),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_flip_camera),
+                        contentDescription = "Flip camera",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZoomPills(
+    currentZoom: Float,
+    modifier: Modifier = Modifier,
+    onSelectZoom: (Float) -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black.copy(alpha = 0.38f))
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(1f, 2f).forEach { target ->
+            val active = abs(currentZoom - target) < 0.35f
             Box(
                 modifier = Modifier
-                    .size(74.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
-                    .border(3.dp, AetherInk, CircleShape)
-                    .padding(5.dp)
-                    .clip(CircleShape)
-                    .background(if (isProcessing) AetherOutline else AetherInk)
-                    .clickable(enabled = !isProcessing, onClick = onShutterClick),
-            )
-
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(AetherSurface)
-                    .clickable(onClick = onSwitchCamera),
+                    .background(if (active) Color.White.copy(alpha = 0.2f) else Color.Transparent)
+                    .clickable { onSelectZoom(target) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Cameraswitch,
-                    contentDescription = "Switch camera",
-                    tint = AetherInk,
-                    modifier = Modifier.size(22.dp),
+                Text(
+                    text = if (active) {
+                        if (target == 1f) "1×" else "2×"
+                    } else {
+                        target.toInt().toString()
+                    },
+                    fontSize = if (active) 11.sp else 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (active) CamAccentYellow else Color.White,
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(34.dp))
     }
+}
+
+private fun formatDuration(totalSeconds: Long): String {
+    val m = totalSeconds / 60
+    val s = totalSeconds % 60
+    return String.format(Locale.US, "%02d:%02d", m, s)
 }

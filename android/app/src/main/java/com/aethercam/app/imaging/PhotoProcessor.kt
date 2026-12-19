@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -20,8 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class GradedResult(
-    val rawFile: File,
-    val gradedFile: File,
+    val rawFile: File?,
+    val gradedFile: File?,
     val preset: ColorPresetOption,
     val strength: Float,
     val rustMs: Long,
@@ -29,6 +30,7 @@ data class GradedResult(
     val height: Int,
     val rotationDegrees: Int,
     val savedUri: Uri? = null,
+    val isVideo: Boolean = false,
 )
 
 object PhotoProcessor {
@@ -73,41 +75,40 @@ object PhotoProcessor {
         preset: ColorPresetOption,
         strength: Float,
         rotationDegrees: Int,
+        aspectRatioId: Int,
+        applyPortraitBokeh: Boolean = false,
     ): GradedResult = withContext(Dispatchers.IO) {
         val outputFile = File(cacheDir, "graded_${System.currentTimeMillis()}.jpg")
 
-        val elapsedMs = if (preset == ColorPresetOption.ORIGINAL) {
-            rawFile.copyTo(outputFile, overwrite = true)
-            0L
-        } else {
-            val ms = NativeColorEngine.processImage(
-                inputPath = rawFile.absolutePath,
-                outputPath = outputFile.absolutePath,
-                presetId = preset.id,
-                strength = strength.coerceIn(0f, 1f),
-                rotationDegrees = rotationDegrees,
-            )
-            if (ms < 0L) {
-                throw IllegalStateException("Rust color engine failed to process capture")
-            }
-            copyCoreExif(rawFile, outputFile)
-            ms
+        val ms = NativeColorEngine.processImageWithAspect(
+            inputPath = rawFile.absolutePath,
+            outputPath = outputFile.absolutePath,
+            presetId = preset.id,
+            strength = strength.coerceIn(0f, 1f),
+            rotationDegrees = rotationDegrees,
+            aspectRatioId = aspectRatioId,
+        )
+        if (ms < 0L) {
+            throw IllegalStateException("Rust color engine failed to process capture")
         }
+
+        if (applyPortraitBokeh) {
+            PortraitBokeh.applyBokehInPlace(outputFile)
+        }
+
+        copyCoreExif(rawFile, outputFile)
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(outputFile.absolutePath, bounds)
-        val rawWidth = bounds.outWidth
-        val rawHeight = bounds.outHeight
-        val isRotated = preset == ColorPresetOption.ORIGINAL && (rotationDegrees == 90 || rotationDegrees == 270)
 
         GradedResult(
             rawFile = rawFile,
             gradedFile = outputFile,
             preset = preset,
             strength = strength,
-            rustMs = elapsedMs,
-            width = if (isRotated) rawHeight else rawWidth,
-            height = if (isRotated) rawWidth else rawHeight,
+            rustMs = ms,
+            width = bounds.outWidth,
+            height = bounds.outHeight,
             rotationDegrees = rotationDegrees,
         )
     }
@@ -176,6 +177,21 @@ object PhotoProcessor {
             bitmap.recycle()
         }
         return rotated
+    }
+
+    suspend fun extractVideoFrame(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     suspend fun saveToGallery(

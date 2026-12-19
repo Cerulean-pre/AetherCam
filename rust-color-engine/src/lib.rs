@@ -11,7 +11,9 @@ mod tests {
     use image::{Rgb, RgbImage};
 
     use crate::lut::Lut3D;
-    use crate::pipeline::{process_image_file, process_rgb_buffer, ProcessConfig};
+    use crate::pipeline::{
+        crop_to_aspect, process_image_file, process_rgb_buffer, AspectRatio, ProcessConfig,
+    };
     use crate::presets::{get_preset_lut, ColorPreset};
 
     #[test]
@@ -134,8 +136,8 @@ LUT_3D_SIZE 2
         let input_path = dir.join("in.jpg");
         let output_path = dir.join("out.jpg");
 
-        let img = RgbImage::from_fn(32, 16, |x, y| {
-            Rgb([(x * 7) as u8, (y * 15) as u8, 128])
+        let img = RgbImage::from_fn(40, 30, |x, y| {
+            Rgb([(x * 6) as u8, (y * 8) as u8, 128])
         });
         img.save(&input_path).unwrap();
 
@@ -146,17 +148,35 @@ LUT_3D_SIZE 2
                 preset: ColorPreset::Natural,
                 strength: 1.0,
                 rotation_degrees: 90,
+                aspect_ratio: AspectRatio::Ratio4x3,
                 jpeg_quality: 94,
             },
         )
         .expect("pipeline should succeed");
 
-        assert_eq!(metrics.width, 16);
-        assert_eq!(metrics.height, 32);
+        assert_eq!(metrics.width, 30);
+        assert_eq!(metrics.height, 40);
         let out_img = image::open(&output_path).unwrap();
-        assert_eq!(out_img.width(), 16);
-        assert_eq!(out_img.height(), 32);
+        assert_eq!(out_img.width(), 30);
+        assert_eq!(out_img.height(), 40);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn crop_to_aspect_crops_square_and_16x9() {
+        let portrait = image::DynamicImage::ImageRgb8(RgbImage::new(300, 400));
+        let sq = crop_to_aspect(portrait.clone(), AspectRatio::Square1x1);
+        assert_eq!(sq.width(), 300);
+        assert_eq!(sq.height(), 300);
+
+        let wide_p = crop_to_aspect(portrait, AspectRatio::Ratio16x9);
+        assert_eq!(wide_p.width(), 225);
+        assert_eq!(wide_p.height(), 400);
+
+        let landscape = image::DynamicImage::ImageRgb8(RgbImage::new(400, 300));
+        let wide_l = crop_to_aspect(landscape, AspectRatio::Ratio16x9);
+        assert_eq!(wide_l.width(), 400);
+        assert_eq!(wide_l.height(), 225);
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,11 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,37 +53,52 @@ fun ReviewScreen(
     onBack: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var gradedBitmap by remember(result.gradedFile.absolutePath) { mutableStateOf<Bitmap?>(null) }
-    var originalBitmap by remember(result.rawFile.absolutePath) { mutableStateOf<Bitmap?>(null) }
+    val context = LocalContext.current
+    var gradedBitmap by remember(result.gradedFile?.absolutePath, result.savedUri) { mutableStateOf<Bitmap?>(null) }
+    var originalBitmap by remember(result.rawFile?.absolutePath) { mutableStateOf<Bitmap?>(null) }
     var showingOriginal by remember { mutableStateOf(false) }
 
-    LaunchedEffect(result.gradedFile.absolutePath) {
-        gradedBitmap = withContext(Dispatchers.IO) {
-            PhotoProcessor.decodeSampledBitmap(
-                file = result.gradedFile,
-                maxDimension = 2048,
-                applyExifRotation = false,
-            )
+    LaunchedEffect(result.gradedFile?.absolutePath, result.savedUri, result.isVideo) {
+        gradedBitmap = if (result.isVideo) {
+            result.savedUri?.let { PhotoProcessor.extractVideoFrame(context, it) }
+        } else {
+            withContext(Dispatchers.IO) {
+                result.gradedFile?.let {
+                    PhotoProcessor.decodeSampledBitmap(
+                        file = it,
+                        maxDimension = 2048,
+                        applyExifRotation = false,
+                    )
+                }
+            }
         }
     }
 
-    LaunchedEffect(result.rawFile.absolutePath) {
-        originalBitmap = withContext(Dispatchers.IO) {
-            PhotoProcessor.decodeSampledBitmap(
-                file = result.rawFile,
-                maxDimension = 2048,
-                applyExifRotation = true,
-            )
+    LaunchedEffect(result.rawFile?.absolutePath, result.isVideo) {
+        if (!result.isVideo) {
+            originalBitmap = withContext(Dispatchers.IO) {
+                result.rawFile?.let {
+                    PhotoProcessor.decodeSampledBitmap(
+                        file = it,
+                        maxDimension = 2048,
+                        applyExifRotation = true,
+                    )
+                }
+            }
         }
     }
 
-    val activeBitmap = if (showingOriginal) originalBitmap ?: gradedBitmap else gradedBitmap ?: originalBitmap
+    val activeBitmap = if (showingOriginal && !result.isVideo) {
+        originalBitmap ?: gradedBitmap
+    } else {
+        gradedBitmap ?: originalBitmap
+    }
     val megapixels = ((result.width.toLong() * result.height.toLong()) / 1_000_000.0).roundToInt()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(AetherBackground)
+            .background(CamBlack)
             .statusBarsPadding()
             .navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -90,7 +106,7 @@ fun ReviewScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -101,7 +117,7 @@ fun ReviewScreen(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Back",
-                    tint = AetherInk,
+                    tint = Color.White,
                 )
             }
 
@@ -112,7 +128,7 @@ fun ReviewScreen(
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = "Delete",
-                    tint = AetherMutedInk,
+                    tint = CamTextMuted,
                 )
             }
         }
@@ -121,24 +137,24 @@ fun ReviewScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 10.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(AetherSurface)
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            showingOriginal = true
-                            tryAwaitRelease()
-                            showingOriginal = false
-                        },
-                    )
+                .background(CamBlack)
+                .pointerInput(result.isVideo) {
+                    if (!result.isVideo) {
+                        detectTapGestures(
+                            onPress = {
+                                showingOriginal = true
+                                tryAwaitRelease()
+                                showingOriginal = false
+                            },
+                        )
+                    }
                 },
             contentAlignment = Alignment.Center,
         ) {
             if (activeBitmap != null) {
                 Image(
                     bitmap = activeBitmap.asImageBitmap(),
-                    contentDescription = "Photo",
+                    contentDescription = "Media",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit,
                 )
@@ -146,13 +162,22 @@ fun ReviewScreen(
                 CircularProgressIndicator(
                     modifier = Modifier.size(24.dp),
                     strokeWidth = 2.dp,
-                    color = AetherAccent,
+                    color = CamAccentYellow,
                 )
             }
 
-            if (showingOriginal) {
+            if (result.isVideo && activeBitmap != null) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayCircleOutline,
+                    contentDescription = "Video",
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(64.dp),
+                )
+            }
+
+            if (showingOriginal && !result.isVideo) {
                 Surface(
-                    color = Color.Black.copy(alpha = 0.54f),
+                    color = Color.Black.copy(alpha = 0.62f),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -164,21 +189,21 @@ fun ReviewScreen(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.4.sp,
-                        color = Color.White,
+                        color = CamAccentYellow,
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.size(14.dp))
 
         Text(
-            text = "${megapixels}MP · ${result.rustMs}ms",
+            text = if (result.isVideo) "VIDEO" else "${megapixels}MP · ${result.rustMs}ms",
             fontSize = 11.sp,
-            letterSpacing = 0.8.sp,
-            color = AetherMutedInk,
+            letterSpacing = 1.sp,
+            color = CamTextMuted,
         )
 
-        Spacer(modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.size(20.dp))
     }
 }
