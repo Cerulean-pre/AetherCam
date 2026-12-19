@@ -3,25 +3,33 @@
 Project: AetherCam (Android Native Kotlin + Jetpack Compose + CameraX + Rust Color Engine via JNI)
 Repository: https://github.com/Cerulean-pre/AetherCam.git
 Local Path: C:\AetherCam
-Target Device: Xiaomi POCO F5 (Android 15, API 35, arm64-v8a, ADB serial 437d07f8)
+Target Device: Xiaomi POCO F5 (23049PCD8G, Android 15, API 35, arm64-v8a, ADB serial 437d07f8)
 Verified Toolchain:
 - Rust: 1.100.1 (targets: aarch64-linux-android, x86_64-pc-windows-msvc)
 - CARGO_TARGET_DIR: C:\cargo-target
 - Java: 24.0.2
-- Android SDK: C:\Users\USER\AppData\Local\Android\Sdk (platforms: android-36, android-37.0)
+- Gradle: 9.9.2 / AGP: 9.5.2 (android.builtInKotlin=false, android.newDsl=false) / Kotlin: 2.2.10
+- Android SDK: C:\Users\USER\AppData\Local\Android\Sdk (compileSdk 36, targetSdk 35, minSdk 26)
 - Android NDK: 28.2.13676358 (linker: aarch64-linux-android24-clang.cmd)
 
 Phases:
 - [x] Phase 1: Scaffold rust-color-engine + 3D LUT (.cube) & tetrahedral interpolation + presets + Rayon pipeline + JNI bridge + unit tests + ARM64 .so cross-compile script
-- [ ] Phase 2: Scaffold Android project (Kotlin + Jetpack Compose) + JNI handshake verification
-- [ ] Phase 3: CameraX preview, tap-to-focus, exposure slider, ImageCapture MAXIMIZE_QUALITY + Extensions check
-- [ ] Phase 4: Wire capture -> Rust processImage -> before/after preview compare -> MediaStore save + EXIF copy
-- [ ] Phase 5: Build APK, install & verify on POCO F5 via ADB
+- [x] Phase 2: Scaffold Android project (Kotlin + Jetpack Compose) + JNI handshake verification
+- [x] Phase 3: CameraX preview, tap-to-focus, pinch-to-zoom, exposure slider, flash toggle, camera switch, ImageCapture MAXIMIZE_QUALITY + Extensions check
+- [x] Phase 4: Wire capture -> Rust processImage -> before/after press-and-hold preview compare + live re-grading -> MediaStore save + EXIF copy
+- [x] Phase 5: Build APK, install & verify on POCO F5 via ADB
 
-Phase 1 Verification (2026-12-19):
+Verification Log (2026-12-19):
+- Phase 1 commit pushed: 028c880 (using GitHub noreply email)
 - cargo test (desktop): 6 passed, 0 failed (0.03s)
-- scripts/build-rust-android.ps1 (aarch64-linux-android --release, 16KB page alignment): succeeded in 1m00s
-- Output binary: android/app/src/main/jniLibs/arm64-v8a/libaether_color_engine.so (1030.4 KB / 1055096 bytes)
-- Git: connected to origin https://github.com/Cerulean-pre/AetherCam.git on branch main
+- scripts/build-rust-android.ps1 (aarch64-linux-android --release, 16KB page alignment): succeeded (1030.4 KB / 1055096 bytes)
+- Gradle assembleDebug: BUILD SUCCESSFUL in 39s
+- Output APK: android/app/build/outputs/apk/debug/app-debug.apk (18.53 MB)
+- ADB install on POCO F5 (437d07f8): Performing Streamed Install -> Success
+- Runtime launch logcat: I AetherCam: Engine initialized: aether-color-engine 0.1.0 (zero crashes)
 
-Status: Phase 1 complete. Waiting for user approval to start Phase 2.
+Known Minor Warnings (non-blocking):
+- ReviewScreen.kt uses Icons.Rounded.ArrowBack (can switch to Icons.AutoMirrored.Rounded.ArrowBack later)
+- AGP 9.5.2 logs deprecation notices for android.builtInKotlin=false and android.newDsl=false
+
+Status: Phases 1-5 complete and verified on physical Xiaomi POCO F5.
